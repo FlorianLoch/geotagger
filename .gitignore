@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .serena/
+playwright-report/
+test-results/
 *.[dD][nN][gG]
 *.[aA][rR][wW]
 *.[nN][eE][fF]
@@ -9,3 +11,7 @@ dist/
 *.[xX][mM][pP]
 *.[gG][pP][xX]
 *_original*
+!tests/fixtures/photos/*.dng
+!tests/fixtures/photos/*.ARW
+!tests/fixtures/phone.heic
+!tests/fixtures/bangkok.gpx

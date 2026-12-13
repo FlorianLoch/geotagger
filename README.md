@@ -81,3 +81,32 @@ bun run verify
 ```
 
 Run `bun run format` to apply Prettier and `bun run lint:fix` to apply ESLint's automatic fixes.
+
+## Browser tests
+
+```sh
+bun run test:e2e:install
+bun run test:e2e
+```
+
+Playwright builds and serves Geotagger on loopback with browser auto-open disabled.
+Functional tests use the production API and temporary copies of synthetic DNG, ARW, HEIC, and JPEG files.
+The Lightroom handoff test supplies the catalog response over the local API.
+
+## Visual regression tests
+
+```sh
+bun run test:visual
+bun run test:visual:update
+bun run test:visual --project=webkit-phone --grep alignment
+```
+
+The visual suite follows the flf website setup with Chromium, Firefox, and WebKit in the pinned Playwright Linux ARM64 image.
+It covers a 390 × 844 phone and a 1280 × 800 desktop.
+Docker is the default container runtime.
+Set `VISUAL_CONTAINER_RUNTIME=podman` to use Podman, or `VISUAL_NPM_REGISTRY` to change the browser server's package registry.
+
+The suite uses fixed photo, GPX, and result data and a local test map style.
+Normal runs compare the WebP baselines in `tests/visual/snapshots/`.
+Use `test:visual:update` to regenerate them after intentional UI changes.
+The HTML report and screenshot diffs are written to `test-results/visual/`.
