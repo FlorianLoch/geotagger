@@ -1,0 +1,7 @@
+bun.lock
+.serena/
+dist/
+node_modules/
+public/
+playwright-report/
+test-results/

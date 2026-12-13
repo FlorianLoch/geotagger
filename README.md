@@ -62,11 +62,11 @@ Enable **Use SRTM elevation** to fill missing elevation from cached or downloade
 Enable **Prefer SRTM over GPX elevation** to use SRTM first when writing photo metadata and fall back to GPX if SRTM is unavailable.
 SRTM values are terrain estimates.
 
-| Platform | Tile cache |
-|---|---|
-| macOS | `~/Library/Caches/Geotagger/srtm/srtmgl1-v3/` |
-| Linux | `$XDG_CACHE_HOME/geotagger/srtm/srtmgl1-v3/`, defaulting to `~/.cache/geotagger/srtm/srtmgl1-v3/` |
-| Windows | `%LOCALAPPDATA%\Geotagger\Cache\srtm\srtmgl1-v3\` |
+| Platform | Tile cache                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------- |
+| macOS    | `~/Library/Caches/Geotagger/srtm/srtmgl1-v3/`                                                     |
+| Linux    | `$XDG_CACHE_HOME/geotagger/srtm/srtmgl1-v3/`, defaulting to `~/.cache/geotagger/srtm/srtmgl1-v3/` |
+| Windows  | `%LOCALAPPDATA%\Geotagger\Cache\srtm\srtmgl1-v3\`                                                 |
 
 OpenFreeMap supplies the basemap.
 Photos, GPX parsing, and metadata writes stay on the local computer.
@@ -74,7 +74,7 @@ Photos, GPX parsing, and metadata writes stay on the local computer.
 ## Checks
 
 ```sh
-bun test
-bun run check
-bun run build
+bun run verify
 ```
+
+Run `bun run format` to apply Prettier and `bun run lint:fix` to apply ESLint's automatic fixes.

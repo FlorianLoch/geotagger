@@ -1,28 +1,28 @@
 export interface Failure {
-  path: string;
-  message: string;
+  path: string
+  message: string
 }
 
 export interface FileSelection<T> {
-  items: T[];
-  failures: Failure[];
+  items: T[]
+  failures: Failure[]
 }
 
 export interface WriteResult {
-  id: string;
-  name: string;
-  status: "written" | "skipped" | "failed";
-  message: string;
-  backup?: string;
+  id: string
+  name: string
+  status: "written" | "skipped" | "failed"
+  message: string
+  backup?: string
 }
 
 export interface WriteJob {
-  id: string;
-  total: number;
-  done: boolean;
-  results: WriteResult[];
+  id: string
+  total: number
+  done: boolean
+  results: WriteResult[]
 }
 
 export function messageOf(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
+  return error instanceof Error ? error.message : String(error)
 }

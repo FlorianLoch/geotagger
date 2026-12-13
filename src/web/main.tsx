@@ -1,40 +1,55 @@
-import { render } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js";
-import { indexTracks, matchCaptures, resolveCaptures, type Alignment, type ManualLocations, type Photo, type Position, type Track } from "../shared/alignment";
-import type { FileSelection, WriteJob } from "../shared/results";
-import type { FileKind } from "../server/files";
-import type { batchProgress } from "../server/lightroom";
-import { api, failure, responseData } from "./api";
-import { LoadingOverlay } from "./LoadingOverlay";
-import { PhotoMap } from "./PhotoMap";
-import { Picker, type PickerChoice } from "./Picker";
-import { createTheme, ThemeSwitch } from "./ThemeSwitch";
-import { bounds, correctionText, parseCorrection } from "./time";
-import { AlignmentStep, SelectionStep, WriteStep } from "./WorkflowPanels";
-import "@fontsource-variable/nunito";
-import "./style.css";
+import { render } from "@solidjs/web"
+import { createEffect, createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js"
+import {
+  indexTracks,
+  matchCaptures,
+  resolveCaptures,
+  type Alignment,
+  type ManualLocations,
+  type Photo,
+  type Position,
+  type Track,
+} from "../shared/alignment"
+import type { FileSelection, WriteJob } from "../shared/results"
+import type { FileKind } from "../server/files"
+import type { batchProgress } from "../server/lightroom"
+import { api, failure, responseData } from "./api"
+import { LoadingOverlay } from "./LoadingOverlay"
+import { PhotoMap } from "./PhotoMap"
+import { Picker, type PickerChoice } from "./Picker"
+import { createTheme, ThemeSwitch } from "./ThemeSwitch"
+import { bounds, correctionText, parseCorrection } from "./time"
+import { AlignmentStep, SelectionStep, WriteStep } from "./WorkflowPanels"
+import "@fontsource-variable/nunito"
+import "./style.css"
 
-type CatalogBatch = ReturnType<typeof batchProgress>;
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const steps = ["Photos", "GPX tracks", "Alignment", "Write GPS"];
+type CatalogBatch = ReturnType<typeof batchProgress>
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const steps = ["Photos", "GPX tracks", "Alignment", "Write GPS"]
 
 function AppView() {
-  const theme = createTheme();
-  const [step, setStep] = createSignal(0);
-  const [picker, setPicker] = createSignal<FileKind | null>(null);
-  const [photoSelection, setPhotos] = createSignal<FileSelection<Photo>>({ items: [], failures: [] });
-  const [trackSelection, setTracks] = createSignal<FileSelection<Track>>({ items: [], failures: [] });
-  const photos = () => photoSelection().items;
-  const tracks = () => trackSelection().items;
-  const [selected, setSelected] = createSignal<string | null>(null);
-  const [mapFocus, setMapFocus] = createSignal<{ id: string }>();
-  const [manualPhoto, setManualPhoto] = createSignal<Photo>();
-  const [manual, setManual] = createSignal<ManualLocations>({});
-  const [excluded, setExcluded] = createSignal<ReadonlySet<string>>(new Set());
-  const [removeBackups, setRemoveBackups] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [writing, setWriting] = createSignal(false);
-  const [error, setError] = createSignal("");
+  const theme = createTheme()
+  const [step, setStep] = createSignal(0)
+  const [picker, setPicker] = createSignal<FileKind | null>(null)
+  const [photoSelection, setPhotos] = createSignal<FileSelection<Photo>>({
+    items: [],
+    failures: [],
+  })
+  const [trackSelection, setTracks] = createSignal<FileSelection<Track>>({
+    items: [],
+    failures: [],
+  })
+  const photos = () => photoSelection().items
+  const tracks = () => trackSelection().items
+  const [selected, setSelected] = createSignal<string | null>(null)
+  const [mapFocus, setMapFocus] = createSignal<{ id: string }>()
+  const [manualPhoto, setManualPhoto] = createSignal<Photo>()
+  const [manual, setManual] = createSignal<ManualLocations>({})
+  const [excluded, setExcluded] = createSignal<ReadonlySet<string>>(new Set())
+  const [removeBackups, setRemoveBackups] = createSignal(false)
+  const [busy, setBusy] = createSignal(false)
+  const [writing, setWriting] = createSignal(false)
+  const [error, setError] = createSignal("")
   const [alignment, setAlignment] = createStore<Alignment>({
     zone: "",
     useEmbeddedOffset: true,
@@ -44,236 +59,257 @@ function AppView() {
     elevation: false,
     useSrtm: false,
     preferSrtm: false,
-  });
-  const [offsetInput, setOffsetInput] = createSignal("+00:00:00");
-  const [job, setJob] = createSignal<WriteJob | null>(null);
-  const [catalogName, setCatalogName] = createSignal<string>();
-  const [destination, setDestination] = createSignal<"files" | "lightroom">("files");
-  const [batch, setBatch] = createSignal<CatalogBatch>();
-  const working = () => busy() || writing() || batch()?.phase === "preparing";
-  const activeBatch = () => batch()?.done === false;
+  })
+  const [offsetInput, setOffsetInput] = createSignal("+00:00:00")
+  const [job, setJob] = createSignal<WriteJob | null>(null)
+  const [catalogName, setCatalogName] = createSignal<string>()
+  const [destination, setDestination] = createSignal<"files" | "lightroom">("files")
+  const [batch, setBatch] = createSignal<CatalogBatch>()
+  const working = () => busy() || writing() || batch()?.phase === "preparing"
+  const activeBatch = () => batch()?.done === false
   const loadingLabel = () => {
-    if (busy()) return step() === 0 ? "Reading photo metadata…" : "Reading GPX tracks…";
-    if (batch()?.phase === "preparing" || (writing() && destination() === "lightroom")) return "Preparing Lightroom batch…";
-    if (writing()) return "Writing GPS…";
-  };
+    if (busy()) return step() === 0 ? "Reading photo metadata…" : "Reading GPX tracks…"
+    if (batch()?.phase === "preparing" || (writing() && destination() === "lightroom"))
+      return "Preparing Lightroom batch…"
+    if (writing()) return "Writing GPS…"
+  }
   const writeProgress = () => {
-    const catalog = batch();
-    if (catalog?.phase === "preparing") return { completed: catalog.prepared, total: catalog.total };
-    const current = job();
-    if (writing() && current) return { completed: current.results.length, total: current.total };
-  };
-  const folders: Partial<Record<FileKind, string>> = {};
+    const catalog = batch()
+    if (catalog?.phase === "preparing") return { completed: catalog.prepared, total: catalog.total }
+    const current = job()
+    if (writing() && current) return { completed: current.results.length, total: current.total }
+  }
+  const folders: Partial<Record<FileKind, string>> = {}
 
-  const index = createMemo(() => indexTracks(tracks()));
+  const index = createMemo(() => indexTracks(tracks()))
   const captures = createMemo(() => {
-    const selected = destination() === "lightroom" && !catalogName()
-      ? photos().map((photo) => ({ ...photo, gps: null }))
-      : photos();
+    const selected =
+      destination() === "lightroom" && !catalogName()
+        ? photos().map((photo) => ({ ...photo, gps: null }))
+        : photos()
     return resolveCaptures(selected, {
       zone: alignment.zone.trim(),
       useEmbeddedOffset: alignment.useEmbeddedOffset,
-    });
-  });
-  const matches = createMemo(() => matchCaptures(captures(), index(), alignment, manual(), excluded()));
-  const taggedCount = createMemo(() => matches().filter((match) => match.status === "matched").length);
-  const existingCount = createMemo(() => matches().filter((match) => match.status === "existing").length);
-  const trackRange = createMemo(() => bounds(tracks().flatMap((track) => track.range ?? [])));
-  const photoRange = createMemo(() => bounds(matches().flatMap((match) => match.time === undefined ? [] : [match.time])));
-  const cameraRange = createMemo(() => bounds(photos().flatMap((photo) => photo.captured ? [photo.captured] : [])));
-  const canGo = (target: number) => target === 0 || photos().length > 0;
-  const validCorrection = () => parseCorrection(offsetInput()) !== null;
+    })
+  })
+  const matches = createMemo(() =>
+    matchCaptures(captures(), index(), alignment, manual(), excluded())
+  )
+  const taggedCount = createMemo(
+    () => matches().filter((match) => match.status === "matched").length
+  )
+  const existingCount = createMemo(
+    () => matches().filter((match) => match.status === "existing").length
+  )
+  const trackRange = createMemo(() => bounds(tracks().flatMap((track) => track.range ?? [])))
+  const photoRange = createMemo(() =>
+    bounds(matches().flatMap((match) => (match.time === undefined ? [] : [match.time])))
+  )
+  const cameraRange = createMemo(() =>
+    bounds(photos().flatMap((photo) => (photo.captured ? [photo.captured] : [])))
+  )
+  const canGo = (target: number) => target === 0 || photos().length > 0
+  const validCorrection = () => parseCorrection(offsetInput()) !== null
 
   function update(partial: Partial<Alignment>) {
-    setAlignment((draft) => { Object.assign(draft, partial); });
+    setAlignment((draft) => {
+      Object.assign(draft, partial)
+    })
   }
 
   function go(target: number) {
     if (canGo(target) && !working()) {
-      setStep(target);
-      if (target !== 2) setManualPhoto(undefined);
-      setError("");
+      setStep(target)
+      if (target !== 2) setManualPhoto(undefined)
+      setError("")
     }
   }
 
   function setOffset(seconds: number) {
-    update({ correction: seconds });
-    setOffsetInput(correctionText(seconds));
+    update({ correction: seconds })
+    setOffsetInput(correctionText(seconds))
   }
 
   function setLocation(id: string, position: Position | undefined) {
     setManual((current) => {
-      const next = { ...current };
-      if (position) next[id] = position;
-      else delete next[id];
-      return next;
-    });
-    if (position) restoreMarker(id);
-    setManualPhoto(undefined);
-    setSelected(position ? id : null);
+      const next = { ...current }
+      if (position) next[id] = position
+      else delete next[id]
+      return next
+    })
+    if (position) restoreMarker(id)
+    setManualPhoto(undefined)
+    setSelected(position ? id : null)
   }
 
   function removeMarker(id: string) {
-    setExcluded((current) => new Set(current).add(id));
-    setSelected(null);
+    setExcluded((current) => new Set(current).add(id))
+    setSelected(null)
   }
 
   function restoreMarker(id: string) {
-    if (!excluded().has(id)) return;
+    if (!excluded().has(id)) return
     setExcluded((current) => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
-    });
+      const next = new Set(current)
+      next.delete(id)
+      return next
+    })
   }
 
   function updatePhotos(items: Photo[]) {
-    const updated = new Map(items.map((photo) => [photo.id, photo]));
+    const updated = new Map(items.map((photo) => [photo.id, photo]))
     setPhotos((previous) => ({
       ...previous,
       items: previous.items.map((photo) => updated.get(photo.id) ?? photo),
-    }));
+    }))
   }
 
   onSettled(() => {
-    const code = new URLSearchParams(location.hash.slice(1)).get("lightroom-selection");
-    if (!code) return;
+    const code = new URLSearchParams(location.hash.slice(1)).get("lightroom-selection")
+    if (!code) return
     void (async () => {
-      setBusy(true);
+      setBusy(true)
       try {
-        let selection;
+        let selection
         do {
-          const pending = responseData(await api.lightroom.selections({ code }).open.post());
-          selection = pending.selection;
-          if (!selection) await wait(350);
-        } while (!selection);
-        setPhotos(selection);
+          const pending = responseData(await api.lightroom.selections({ code }).open.post())
+          selection = pending.selection
+          if (!selection) await wait(350)
+        } while (!selection)
+        setPhotos(selection)
         if (selection.items.length) {
-          setCatalogName(selection.catalogName);
-          setDestination("lightroom");
-          setStep(1);
+          setCatalogName(selection.catalogName)
+          setDestination("lightroom")
+          setStep(1)
         } else {
-          setError("No accessible DNG or ARW files were found in the Lightroom selection.");
+          setError("No accessible DNG or ARW files were found in the Lightroom selection.")
         }
-        history.replaceState(null, "", location.pathname + location.search);
+        history.replaceState(null, "", location.pathname + location.search)
       } catch (problem) {
-        setError(failure(problem));
+        setError(failure(problem))
       } finally {
-        setBusy(false);
+        setBusy(false)
       }
-    })();
-  });
+    })()
+  })
 
   createEffect(
-    () => batch()?.done ? undefined : batch()?.id,
+    () => (batch()?.done ? undefined : batch()?.id),
     (id) => {
-      if (!id) return;
-      let watching = true;
+      if (!id) return
+      let watching = true
       void (async () => {
-        let failures = 0;
+        let failures = 0
         while (watching) {
           try {
-            await wait(500);
-            if (!watching) return;
-            const response = await api.lightroom.batches({ id }).get();
-            if (!watching) return;
+            await wait(500)
+            if (!watching) return
+            const response = await api.lightroom.batches({ id }).get()
+            if (!watching) return
             if (response.error?.status === 404) {
-              setError(failure(response.error));
-              setBatch(undefined);
-              return;
+              setError(failure(response.error))
+              setBatch(undefined)
+              return
             }
-            const current = responseData(response);
-            failures = 0;
-            setBatch(current);
+            const current = responseData(response)
+            failures = 0
+            setBatch(current)
             if (current.done) {
-              setJob(current);
-              updatePhotos(current.photos);
-              return;
+              setJob(current)
+              updatePhotos(current.photos)
+              return
             }
           } catch {
-            if (!watching) return;
-            failures++;
+            if (!watching) return
+            failures++
             if (failures === 3) {
-              setError("Geotagger lost its connection. Check Lightroom before preparing another batch.");
-              setBatch(undefined);
-              return;
+              setError(
+                "Geotagger lost its connection. Check Lightroom before preparing another batch."
+              )
+              setBatch(undefined)
+              return
             }
           }
         }
-      })();
-      return () => { watching = false; };
-    },
-  );
+      })()
+      return () => {
+        watching = false
+      }
+    }
+  )
 
   async function discardBatch() {
-    const current = batch();
-    if (current?.phase !== "ready") return;
-    setError("");
+    const current = batch()
+    if (current?.phase !== "ready") return
+    setError("")
     try {
-      responseData(await api.lightroom.batches({ id: current.id }).discard.post());
-      setBatch(undefined);
+      responseData(await api.lightroom.batches({ id: current.id }).discard.post())
+      setBatch(undefined)
     } catch (problem) {
-      setError(failure(problem));
+      setError(failure(problem))
     }
   }
 
   async function load(kind: FileKind, choice: PickerChoice, directory: string) {
-    folders[kind] = directory;
-    setPicker(null);
-    setBusy(true);
-    setJob(null);
-    setSelected(null);
-    setMapFocus(undefined);
-    setError("");
+    folders[kind] = directory
+    setPicker(null)
+    setBusy(true)
+    setJob(null)
+    setSelected(null)
+    setMapFocus(undefined)
+    setError("")
     try {
       if (kind === "photos") {
-        const photos = responseData(await api.photos.post(choice));
-        setPhotos(photos);
-        setCatalogName(undefined);
-        setDestination("files");
-        setBatch(undefined);
-        setManual({});
-        setExcluded(new Set<string>());
-        if (!photos.items.length && !photos.failures.length) setError("No DNG or ARW files found in the selection.");
-      } else setTracks(responseData(await api.tracks.post({ paths: choice.paths })));
+        const photos = responseData(await api.photos.post(choice))
+        setPhotos(photos)
+        setCatalogName(undefined)
+        setDestination("files")
+        setBatch(undefined)
+        setManual({})
+        setExcluded(new Set<string>())
+        if (!photos.items.length && !photos.failures.length)
+          setError("No DNG or ARW files found in the selection.")
+      } else setTracks(responseData(await api.tracks.post({ paths: choice.paths })))
     } catch (problem) {
-      setError(failure(problem));
+      setError(failure(problem))
     } finally {
-      setBusy(false);
+      setBusy(false)
     }
   }
 
   async function write() {
-    if (working() || activeBatch() || !validCorrection() || !taggedCount()) return;
-    setWriting(true);
-    setError("");
-    setJob(null);
+    if (working() || activeBatch() || !validCorrection() || !taggedCount()) return
+    setWriting(true)
+    setError("")
+    setJob(null)
     const selection = {
       photos: photos().map((photo) => photo.id),
       tracks: tracks().map((track) => track.id),
       alignment: { ...alignment, zone: alignment.zone.trim() },
       manual: manual(),
       excluded: [...excluded()],
-    };
+    }
     try {
       if (destination() === "lightroom") {
-        const queued = responseData(await api.lightroom.batches.post(selection));
-        setBatch(queued);
-        if (queued.done) setJob(queued);
-        return;
+        const queued = responseData(await api.lightroom.batches.post(selection))
+        setBatch(queued)
+        if (queued.done) setJob(queued)
+        return
       }
-      const queued = responseData(await api.write.post({ ...selection, removeBackups: removeBackups() }));
-      let current;
+      const queued = responseData(
+        await api.write.post({ ...selection, removeBackups: removeBackups() })
+      )
+      let current
       do {
-        if (current) await wait(300);
-        current = responseData(await api.write({ id: queued.id }).get());
-        setJob(current);
-      } while (!current.done);
-      updatePhotos(current.photos);
+        if (current) await wait(300)
+        current = responseData(await api.write({ id: queued.id }).get())
+        setJob(current)
+      } while (!current.done)
+      updatePhotos(current.photos)
     } catch (problem) {
-      setError(failure(problem));
+      setError(failure(problem))
     } finally {
-      setWriting(false);
+      setWriting(false)
     }
   }
 
@@ -281,13 +317,19 @@ function AppView() {
     <main class="app">
       <header class="app-header">
         <div class="brand">
-          <span class="brand-icon" aria-hidden="true"><i /></span>
+          <span class="brand-icon" aria-hidden="true">
+            <i />
+          </span>
           <h1>Geotagger</h1>
         </div>
         <div class="header-tools">
           <div class="header-counts" aria-label="Current selection">
-            <span>{photos().length} {photos().length === 1 ? "photo" : "photos"}</span>
-            <span>{tracks().length} {tracks().length === 1 ? "track file" : "track files"}</span>
+            <span>
+              {photos().length} {photos().length === 1 ? "photo" : "photos"}
+            </span>
+            <span>
+              {tracks().length} {tracks().length === 1 ? "track file" : "track files"}
+            </span>
           </div>
           <ThemeSwitch mode={theme.mode()} onSelect={theme.select} />
         </div>
@@ -297,78 +339,160 @@ function AppView() {
         <aside class="workflow" aria-label="Geotagging steps">
           <div class="workflow-content" inert={working()} aria-busy={working() ? "true" : "false"}>
             <nav class="step-nav" aria-label="Steps">
-              <For each={steps}>{(label, number) => (
-                <button
-                  type="button"
-                  aria-current={step() === number() ? "step" : undefined}
-                  disabled={!canGo(number()) || working()}
-                  class={{ "step-active": step() === number() }}
-                  onClick={() => go(number())}
-                ><span>{number() + 1}</span>{label}</button>
-              )}</For>
+              <For each={steps}>
+                {(label, number) => (
+                  <button
+                    type="button"
+                    aria-current={step() === number() ? "step" : undefined}
+                    disabled={!canGo(number()) || working()}
+                    class={{ "step-active": step() === number() }}
+                    onClick={() => go(number())}
+                  >
+                    <span>{number() + 1}</span>
+                    {label}
+                  </button>
+                )}
+              </For>
             </nav>
             <div class="step-body">
-              <Show when={error()}><p role="alert" class="warning">{error()}</p></Show>
+              <Show when={error()}>
+                <p role="alert" class="warning">
+                  {error()}
+                </p>
+              </Show>
               <Show when={step() < 2}>
-                <SelectionStep kind={step() === 0 ? "photos" : "tracks"}
-                  photos={photoSelection()} tracks={trackSelection()} cameraRange={cameraRange()} catalogName={catalogName()}
-                  onBrowse={setPicker} />
+                <SelectionStep
+                  kind={step() === 0 ? "photos" : "tracks"}
+                  photos={photoSelection()}
+                  tracks={trackSelection()}
+                  cameraRange={cameraRange()}
+                  catalogName={catalogName()}
+                  onBrowse={setPicker}
+                />
               </Show>
               <Show when={step() === 2}>
-                <AlignmentStep settings={alignment} onSettings={update}
-                  offsetInput={offsetInput()} validCorrection={validCorrection()}
+                <AlignmentStep
+                  settings={alignment}
+                  onSettings={update}
+                  offsetInput={offsetInput()}
+                  validCorrection={validCorrection()}
                   onOffsetText={(value) => {
-                    setOffsetInput(value);
-                    const seconds = parseCorrection(value);
-                    if (seconds !== null) update({ correction: seconds });
+                    setOffsetInput(value)
+                    const seconds = parseCorrection(value)
+                    if (seconds !== null) update({ correction: seconds })
                   }}
-                  onOffset={setOffset} photoRange={photoRange()} trackRange={trackRange()}
-                  matched={taggedCount()} kept={existingCount()} matches={matches()}
-                  selected={selected()} manualPhoto={manualPhoto()?.id}
+                  onOffset={setOffset}
+                  photoRange={photoRange()}
+                  trackRange={trackRange()}
+                  matched={taggedCount()}
+                  kept={existingCount()}
+                  matches={matches()}
+                  selected={selected()}
+                  manualPhoto={manualPhoto()?.id}
                   onRestore={restoreMarker}
-                  onLocate={(id) => { setManualPhoto(undefined); setSelected(id); setMapFocus({ id }); }}
+                  onLocate={(id) => {
+                    setManualPhoto(undefined)
+                    setSelected(id)
+                    setMapFocus({ id })
+                  }}
                   onPlace={(photo) => {
-                    setSelected(null);
-                    setManualPhoto(photo);
-                    setMapFocus({ id: photo.id });
-                  }} />
+                    setSelected(null)
+                    setManualPhoto(photo)
+                    setMapFocus({ id: photo.id })
+                  }}
+                />
               </Show>
               <Show when={step() === 3}>
-                <WriteStep job={job()} matched={taggedCount()} total={photos().length}
+                <WriteStep
+                  job={job()}
+                  matched={taggedCount()}
+                  total={photos().length}
                   useSrtm={alignment.elevation && alignment.useSrtm}
                   preferSrtm={alignment.preferSrtm}
-                  removeBackups={removeBackups()} onRemoveBackups={setRemoveBackups}
-                  catalogName={catalogName()} destination={destination()} onDestination={setDestination}
-                  batch={batch()} onDiscard={() => void discardBatch()} />
+                  removeBackups={removeBackups()}
+                  onRemoveBackups={setRemoveBackups}
+                  catalogName={catalogName()}
+                  destination={destination()}
+                  onDestination={setDestination}
+                  batch={batch()}
+                  onDiscard={() => void discardBatch()}
+                />
               </Show>
             </div>
 
             <footer class="step-footer">
               <Show when={step() > 0}>
-                <button class="small-button back-button" type="button" disabled={working()} onClick={() => go(step() - 1)}>Back</button>
+                <button
+                  class="small-button back-button"
+                  type="button"
+                  disabled={working()}
+                  onClick={() => go(step() - 1)}
+                >
+                  Back
+                </button>
               </Show>
-              <Show when={step() < 3} fallback={
-                <Show when={batch()?.phase === "ready"} fallback={
-                  <Show when={destination() === "lightroom" && job()?.done} fallback={
-                    <button class="primary-button" type="button"
-                      disabled={working() || activeBatch() || !taggedCount() || !validCorrection()} onClick={() => void write()}>
-                      {destination() === "lightroom" ? "Prepare Lightroom batch" : writing() ? "Writing…" : job()?.done ? "Write again" : "Write GPS"}
-                    </button>
-                  }>
-                    <button class="primary-button" type="button" onClick={() => { setBatch(undefined); setJob(null); }}>
-                      Review another batch
-                    </button>
+              <Show
+                when={step() < 3}
+                fallback={
+                  <Show
+                    when={batch()?.phase === "ready"}
+                    fallback={
+                      <Show
+                        when={destination() === "lightroom" && job()?.done}
+                        fallback={
+                          <button
+                            class="primary-button"
+                            type="button"
+                            disabled={
+                              working() || activeBatch() || !taggedCount() || !validCorrection()
+                            }
+                            onClick={() => void write()}
+                          >
+                            {destination() === "lightroom"
+                              ? "Prepare Lightroom batch"
+                              : writing()
+                                ? "Writing…"
+                                : job()?.done
+                                  ? "Write again"
+                                  : "Write GPS"}
+                          </button>
+                        }
+                      >
+                        <button
+                          class="primary-button"
+                          type="button"
+                          onClick={() => {
+                            setBatch(undefined)
+                            setJob(null)
+                          }}
+                        >
+                          Review another batch
+                        </button>
+                      </Show>
+                    }
+                  >
+                    <a
+                      class="primary-button"
+                      href={
+                        "lightroom://app.geotagger.lightroom/apply?port=" +
+                        (location.port || "80") +
+                        "&code=" +
+                        batch()?.id
+                      }
+                    >
+                      Open in Lightroom
+                    </a>
                   </Show>
-                }>
-                  <a class="primary-button"
-                    href={"lightroom://app.geotagger.lightroom/apply?port=" + (location.port || "80") + "&code=" + batch()?.id}>
-                    Open in Lightroom
-                  </a>
-                </Show>
-              }>
-                <button class="primary-button" type="button" disabled={!canGo(step() + 1) || working() || (step() === 2 && !validCorrection())}
-                  onClick={() => go(step() + 1)}>
-                  {["Continue to tracks", "Continue to alignment", "Review writes"][step()]} <span aria-hidden="true">→</span>
+                }
+              >
+                <button
+                  class="primary-button"
+                  type="button"
+                  disabled={!canGo(step() + 1) || working() || (step() === 2 && !validCorrection())}
+                  onClick={() => go(step() + 1)}
+                >
+                  {["Continue to tracks", "Continue to alignment", "Review writes"][step()]}{" "}
+                  <span aria-hidden="true">→</span>
                 </button>
               </Show>
             </footer>
@@ -376,19 +500,34 @@ function AppView() {
           <LoadingOverlay label={loadingLabel()} progress={writeProgress()} />
         </aside>
 
-        <PhotoMap tracks={tracks()} matches={matches()} selected={selected()} focus={mapFocus()}
-          onSelect={setSelected} dark={theme.dark()} manualPhoto={manualPhoto()}
-          canEdit={step() === 2 && !working()} onRemoveMarker={removeMarker}
+        <PhotoMap
+          tracks={tracks()}
+          matches={matches()}
+          selected={selected()}
+          focus={mapFocus()}
+          onSelect={setSelected}
+          dark={theme.dark()}
+          manualPhoto={manualPhoto()}
+          canEdit={step() === 2 && !working()}
+          onRemoveMarker={removeMarker}
           hasManualLocation={Boolean(manual()[manualPhoto()?.id ?? ""])}
-          onSetLocation={setLocation} onCancelPlacement={() => setManualPhoto(undefined)} />
+          onSetLocation={setLocation}
+          onCancelPlacement={() => setManualPhoto(undefined)}
+        />
       </div>
 
-      <Show when={picker()} keyed>{(kind) => (
-        <Picker kind={kind} initialFolder={folders[kind] ?? folders.photos} onClose={() => setPicker(null)}
-          onChoose={(choice, directory) => void load(kind, choice, directory)} />
-      )}</Show>
+      <Show when={picker()} keyed>
+        {(kind) => (
+          <Picker
+            kind={kind}
+            initialFolder={folders[kind] ?? folders.photos}
+            onClose={() => setPicker(null)}
+            onChoose={(choice, directory) => void load(kind, choice, directory)}
+          />
+        )}
+      </Show>
     </main>
-  );
+  )
 }
 
-render(() => <AppView />, document.getElementById("app")!);
+render(() => <AppView />, document.getElementById("app")!)

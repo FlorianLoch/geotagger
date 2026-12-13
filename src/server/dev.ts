@@ -1,4 +1,4 @@
-import { spawn } from "bun";
+import { spawn } from "bun"
 
 const dev = spawn([process.execPath, "run", "--no-orphans", "--parallel", "dev:api", "dev:web"], {
   stdin: "inherit",
@@ -8,9 +8,9 @@ const dev = spawn([process.execPath, "run", "--no-orphans", "--parallel", "dev:a
     ...process.env,
     ...(Bun.argv.includes("--no-open") ? { BROWSER: "none" } : {}),
   },
-});
+})
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => dev.kill(signal));
+  process.once(signal, () => dev.kill(signal))
 }
-process.exit(await dev.exited);
+process.exit(await dev.exited)
