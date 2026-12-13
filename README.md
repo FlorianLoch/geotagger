@@ -45,8 +45,8 @@ Lightroom Classic can read the disk metadata on import or through **Metadata →
 3. In Lightroom Classic, select the photos and choose **Library → Plug-in Extras → Geotag selected photos**.
    Geotagger opens in your browser with the selection loaded and reports any originals it cannot access.
 4. Align the photos, choose **Review writes → Prepare Lightroom batch**, and click **Open in Lightroom**.
-   Confirm the updates in Lightroom Classic.
-   If the browser link does not reach the plug-in, paste the batch code into **Library → Plug-in Extras → Apply Geotagger batch**.
+   Confirm the updates in Lightroom Classic and follow the progress bar as the plug-in writes and verifies the locations.
+   If the browser link does not reach the plug-in, copy the batch code and paste it into **Library → Plug-in Extras → Apply Geotagger batch**.
 
 The handoff stays on `127.0.0.1` while Geotagger is running.
 For a selection from Lightroom, the plug-in verifies the source catalog and finds each photo by its Lightroom ID.

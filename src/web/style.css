@@ -319,6 +319,13 @@ h2 {
   @apply mt-0;
 }
 
+.batch-code {
+  @apply flex items-center gap-2;
+}
+.batch-code input {
+  @apply min-w-0 flex-1;
+}
+
 .control-group {
   @apply mb-4 grid gap-2 text-sm;
 }

@@ -180,30 +180,53 @@ end
 
 local function apply(catalog, writes, results)
     if #writes == 0 then return end
-    local ok, status = LrTasks.pcall(function()
-        return catalog:withWriteAccessDo("Apply Geotagger GPS", function()
-            for _, item in ipairs(writes) do
-                local position = item.entry.position
-                item.photo:setRawMetadata("gps", { latitude = position.latitude, longitude = position.longitude })
-                if position.elevation ~= nil then
-                    item.photo:setRawMetadata("gpsAltitude", position.elevation)
+    LrFunctionContext.callWithContext("Apply Geotagger GPS", function(context)
+        local progress = LrDialogs.showModalProgressDialog({
+            title = "Apply Geotagger GPS",
+            caption = "Writing GPS to the catalog…",
+            cannotCancel = true,
+            functionContext = context,
+        })
+        local total = #writes * 2
+        local function advance(count)
+            progress:setPortionComplete(count, total)
+            if count % 10 == 0 then LrTasks.yield() end
+        end
+        advance(0)
+
+        local ok, status = LrTasks.pcall(function()
+            return catalog:withWriteAccessDo("Apply Geotagger GPS", function()
+                for index, item in ipairs(writes) do
+                    local position = item.entry.position
+                    item.photo:setRawMetadata("gps", { latitude = position.latitude, longitude = position.longitude })
+                    if position.elevation ~= nil then
+                        item.photo:setRawMetadata("gpsAltitude", position.elevation)
+                    end
+                    advance(index)
                 end
-            end
-        end, { timeout = 15 })
-    end)
-    for _, item in ipairs(writes) do
+            end, { timeout = 15 })
+        end)
+
         if not ok or status ~= "executed" then
             local message = ok and "Lightroom catalog was busy. Prepare the batch again." or tostring(status)
-            results[#results + 1] = result(item.entry, "failed", message)
+            for _, item in ipairs(writes) do
+                results[#results + 1] = result(item.entry, "failed", message)
+            end
         else
-            local checked, gps = LrTasks.pcall(photoGps, item.photo)
-            if checked and sameGps(gps, item.entry.position) then
-                results[#results + 1] = result(item.entry, "written", "GPS verified in Lightroom catalog", gps)
-            else
-                results[#results + 1] = result(item.entry, "failed", "Could not verify GPS in Lightroom after the write")
+            progress:setCaption("Verifying updated coordinates…")
+            LrTasks.yield()
+            for index, item in ipairs(writes) do
+                local checked, gps = LrTasks.pcall(photoGps, item.photo)
+                if checked and sameGps(gps, item.entry.position) then
+                    results[#results + 1] = result(item.entry, "written", "GPS verified in Lightroom catalog", gps)
+                else
+                    results[#results + 1] = result(item.entry, "failed", "Could not verify GPS in Lightroom after the write")
+                end
+                advance(#writes + index)
             end
         end
-    end
+        progress:done()
+    end)
 end
 
 function geotagger.applyBatch(port, code)

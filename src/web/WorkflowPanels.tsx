@@ -433,6 +433,19 @@ export function WriteStep(props: {
   onDiscard: () => void
 }) {
   const finished = () => props.job?.done === true
+  const [copy, setCopy] = createSignal<{ id: string; error: boolean }>()
+  const copyResult = () => (copy()?.id === props.batch?.id ? copy() : undefined)
+
+  async function copyBatchCode() {
+    const id = props.batch?.id
+    if (!id) return
+    try {
+      await navigator.clipboard.writeText(id)
+      setCopy({ id, error: false })
+    } catch {
+      setCopy({ id, error: true })
+    }
+  }
   const groups = createMemo(() => {
     if (!finished()) return []
     const results = props.job?.results ?? []
@@ -501,12 +514,33 @@ export function WriteStep(props: {
         <p class="step-help mt-4">Open Lightroom to review and confirm the update.</p>
         <div class="control-group">
           <label for="lightroom-code">Batch code</label>
-          <input
-            id="lightroom-code"
-            readonly
-            value={props.batch?.id}
-            onFocus={(event) => event.currentTarget.select()}
-          />
+          <div class="batch-code">
+            <input
+              id="lightroom-code"
+              readonly
+              value={props.batch?.id}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <button
+              type="button"
+              class="small-button"
+              aria-label="Copy batch code"
+              onClick={() => void copyBatchCode()}
+            >
+              Copy
+            </button>
+          </div>
+          <div role="status">
+            <Show when={copyResult()}>
+              {(result) => (
+                <p class="muted">
+                  {result().error
+                    ? "Copy failed. Select and copy the code from the field."
+                    : "Copied to clipboard."}
+                </p>
+              )}
+            </Show>
+          </div>
         </div>
         <p class="step-help">
           You can also paste this code into Library → Plug-in Extras → Apply Geotagger batch.
