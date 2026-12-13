@@ -5,8 +5,16 @@ import { LoadingOverlay } from "./LoadingOverlay"
 
 export function PhotoPreview(props: { photo: Photo; onClose: () => void }) {
   let dialog!: HTMLDialogElement
+  let pressedBackdrop = false
   const [status, setStatus] = createSignal<"loading" | "ready" | "error">("loading")
   const close = () => void dismissDialog(dialog, props.onClose)
+
+  function isBackdrop(event: MouseEvent) {
+    if (event.target !== dialog) return false
+    const { left, right, top, bottom } = dialog.getBoundingClientRect()
+    const { clientX, clientY } = event
+    return clientX < left || clientX > right || clientY < top || clientY > bottom
+  }
 
   onSettled(() => {
     dialog.showModal()
@@ -17,6 +25,12 @@ export function PhotoPreview(props: { photo: Photo; onClose: () => void }) {
       class="app-dialog photo-dialog"
       ref={dialog}
       aria-labelledby="photo-preview-title"
+      onPointerDown={(event) => {
+        pressedBackdrop = isBackdrop(event)
+      }}
+      onClick={(event) => {
+        if (pressedBackdrop && isBackdrop(event)) close()
+      }}
       onCancel={(event) => {
         event.preventDefault()
         close()
