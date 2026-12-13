@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.serena/
+*.[dD][nN][gG]
+*.[aA][rR][wW]
+*.[xX][mM][pP]
+*.[gG][pP][xX]
+*_original*
