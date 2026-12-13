@@ -43,7 +43,7 @@ function AppView() {
   const tracks = () => trackSelection().items
   const [selected, setSelected] = createSignal<string | null>(null)
   const [mapFocus, setMapFocus] = createSignal<{ id: string }>()
-  const [manualPhoto, setManualPhoto] = createSignal<Photo>()
+  const [placementPhotos, setPlacementPhotos] = createSignal<Photo[]>([])
   const [manual, setManual] = createSignal<ManualLocations>({})
   const [excluded, setExcluded] = createSignal<ReadonlySet<string>>(new Set())
   const [removeBackups, setRemoveBackups] = createSignal(false)
@@ -120,7 +120,7 @@ function AppView() {
   function go(target: number) {
     if (canGo(target) && !working()) {
       setStep(target)
-      if (target !== 2) setManualPhoto(undefined)
+      if (target !== 2) setPlacementPhotos([])
       setError("")
     }
   }
@@ -130,28 +130,34 @@ function AppView() {
     setOffsetInput(correctionText(seconds))
   }
 
-  function setLocation(id: string, position: Position | undefined) {
+  function setLocation(ids: string[], position: Position | undefined) {
     setManual((current) => {
       const next = { ...current }
-      if (position) next[id] = position
-      else delete next[id]
+      for (const id of ids) {
+        if (position) next[id] = position
+        else delete next[id]
+      }
       return next
     })
-    if (position) restoreMarker(id)
-    setManualPhoto(undefined)
-    setSelected(position ? id : null)
+    if (position) restoreMarkers(ids)
+    setPlacementPhotos([])
+    setSelected(position ? (ids[0] ?? null) : null)
   }
 
   function removeMarker(id: string) {
+    if (manual()[id]) {
+      setLocation([id], undefined)
+      return
+    }
     setExcluded((current) => new Set(current).add(id))
     setSelected(null)
   }
 
-  function restoreMarker(id: string) {
-    if (!excluded().has(id)) return
+  function restoreMarkers(ids: string[]) {
+    if (!ids.some((id) => excluded().has(id))) return
     setExcluded((current) => {
       const next = new Set(current)
-      next.delete(id)
+      for (const id of ids) next.delete(id)
       return next
     })
   }
@@ -390,17 +396,17 @@ function AppView() {
                   kept={existingCount()}
                   matches={matches()}
                   selected={selected()}
-                  manualPhoto={manualPhoto()?.id}
-                  onRestore={restoreMarker}
+                  manualPhoto={placementPhotos()[0]?.id}
+                  onRestore={(id) => restoreMarkers([id])}
                   onLocate={(id) => {
-                    setManualPhoto(undefined)
+                    setPlacementPhotos([])
                     setSelected(id)
                     setMapFocus({ id })
                   }}
-                  onPlace={(photo) => {
+                  onPlace={(photos) => {
                     setSelected(null)
-                    setManualPhoto(photo)
-                    setMapFocus({ id: photo.id })
+                    setPlacementPhotos(photos)
+                    if (photos[0]) setMapFocus({ id: photos[0].id })
                   }}
                 />
               </Show>
@@ -509,12 +515,14 @@ function AppView() {
           focus={mapFocus()}
           onSelect={setSelected}
           dark={theme.dark()}
-          manualPhoto={manualPhoto()}
+          placementPhotos={placementPhotos()}
           canEdit={step() === 2 && !working()}
           onRemoveMarker={removeMarker}
-          hasManualLocation={Boolean(manual()[manualPhoto()?.id ?? ""])}
+          hasManualLocation={
+            placementPhotos().length === 1 && Boolean(manual()[placementPhotos()[0].id])
+          }
           onSetLocation={setLocation}
-          onCancelPlacement={() => setManualPhoto(undefined)}
+          onCancelPlacement={() => setPlacementPhotos([])}
         />
       </div>
 

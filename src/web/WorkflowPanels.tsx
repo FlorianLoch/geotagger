@@ -176,7 +176,7 @@ interface AlignmentProps {
   onOffsetText: (text: string) => void
   onOffset: (seconds: number) => void
   onLocate: (id: string) => void
-  onPlace: (photo: Photo) => void
+  onPlace: (photos: Photo[]) => void
   onRestore: (id: string) => void
 }
 
@@ -184,6 +184,9 @@ export function AlignmentStep(props: AlignmentProps) {
   const sliderLimit = () => Math.max(900, Math.abs(props.settings.correction))
   const [preview, setPreview] = createSignal<Photo>()
   const [unmatchedOnly, setUnmatchedOnly] = createSignal(false)
+  const [grid, setGrid] = createSignal(false)
+  const [checked, setChecked] = createSignal<ReadonlySet<string>>(new Set())
+  let anchor: string | undefined
   const unmatched = createMemo(() => {
     const groups = new Map<string, Match[]>()
     for (const match of props.matches) {
@@ -195,6 +198,136 @@ export function AlignmentStep(props: AlignmentProps) {
     }
     return groups
   })
+  const shown = createMemo(() =>
+    unmatchedOnly() ? [...unmatched().values()].flat() : props.matches
+  )
+  const selectedPhotos = createMemo(() =>
+    shown().flatMap(({ photo }) => (checked().has(photo.id) ? [photo] : []))
+  )
+
+  function clearSelection() {
+    anchor = undefined
+    setChecked(new Set<string>())
+  }
+
+  function togglePhoto(id: string, selected: boolean, range: boolean) {
+    const items = shown()
+    const from = range ? items.findIndex(({ photo }) => photo.id === anchor) : -1
+    const to = items.findIndex(({ photo }) => photo.id === id)
+    if (to < 0) return
+    const ids =
+      from < 0
+        ? [id]
+        : items.slice(Math.min(from, to), Math.max(from, to) + 1).map(({ photo }) => photo.id)
+    if (from < 0) anchor = id
+    const next = new Set(checked())
+    for (const id of ids) {
+      if (selected) next.add(id)
+      else next.delete(id)
+    }
+    setChecked(next)
+  }
+
+  function placementSelection(photo: Photo) {
+    return checked().has(photo.id)
+      ? [photo, ...selectedPhotos().filter(({ id }) => id !== photo.id)]
+      : [photo]
+  }
+
+  function startDrag(event: DragEvent, photo: Photo) {
+    if (!event.dataTransfer) return
+    event.dataTransfer.setData(
+      photoDragType,
+      placementSelection(photo)
+        .map(({ id }) => id)
+        .join("\n")
+    )
+    event.dataTransfer.effectAllowed = "move"
+  }
+
+  function PhotoCheckbox(item: { photo: Photo }) {
+    return (
+      <input
+        type="checkbox"
+        aria-label={`Select ${item.photo.name}`}
+        checked={checked().has(item.photo.id)}
+        onClick={(event) => togglePhoto(item.photo.id, event.currentTarget.checked, event.shiftKey)}
+      />
+    )
+  }
+
+  function SetLocationButton(item: { photo: Photo }) {
+    return (
+      <button
+        type="button"
+        class="locate-photo set-location"
+        aria-pressed={props.manualPhoto === item.photo.id ? "true" : "false"}
+        aria-label={`Set location for ${item.photo.name}`}
+        title="Set location on map"
+        onClick={() => props.onPlace(placementSelection(item.photo))}
+      >
+        <span
+          class="material-icon"
+          style={{ "mask-image": `url("${addLocationIcon}")` }}
+          aria-hidden="true"
+        />
+      </button>
+    )
+  }
+
+  function openPreview(event: MouseEvent, photo: Photo) {
+    if (event.shiftKey) togglePhoto(photo.id, true, true)
+    else setPreview(photo)
+  }
+
+  function MatchGrid(list: { matches: Match[]; grouped?: boolean }) {
+    return (
+      <ul class="match-grid">
+        <For each={list.matches}>
+          {(match) => {
+            const [missing, setMissing] = createSignal(false)
+            return (
+              <li
+                class="photo-tile"
+                draggable="true"
+                title="Drag onto the map"
+                onDragStart={(event) => startDrag(event, match.photo)}
+              >
+                <PhotoCheckbox photo={match.photo} />
+                <SetLocationButton photo={match.photo} />
+                <button
+                  type="button"
+                  class="preview-photo"
+                  aria-haspopup="dialog"
+                  aria-label={`Preview ${match.photo.name}, ${matchLabel(match)}`}
+                  onClick={(event) => openPreview(event, match.photo)}
+                >
+                  <div class="tile-preview">
+                    <Show when={!missing()} fallback={<span>Preview unavailable</span>}>
+                      <img
+                        src={`/api/preview/${match.photo.id}`}
+                        alt=""
+                        draggable="false"
+                        loading="lazy"
+                        decoding="async"
+                        onError={() => setMissing(true)}
+                      />
+                    </Show>
+                  </div>
+                  <span class="tile-name" title={match.photo.name}>
+                    {match.photo.name}
+                  </span>
+                  <Show when={!list.grouped}>
+                    <small title={matchLabel(match)}>{matchLabel(match)}</small>
+                  </Show>
+                </button>
+              </li>
+            )
+          }}
+        </For>
+      </ul>
+    )
+  }
 
   function MatchList(list: { matches: Match[]; grouped?: boolean }) {
     return (
@@ -204,12 +337,9 @@ export function AlignmentStep(props: AlignmentProps) {
             <li
               draggable="true"
               title="Drag onto the map"
-              onDragStart={(event) => {
-                if (!event.dataTransfer) return
-                event.dataTransfer.setData(photoDragType, match.photo.id)
-                event.dataTransfer.effectAllowed = "move"
-              }}
+              onDragStart={(event) => startDrag(event, match.photo)}
             >
+              <PhotoCheckbox photo={match.photo} />
               <Show
                 when={match.status === "removed"}
                 fallback={
@@ -244,26 +374,13 @@ export function AlignmentStep(props: AlignmentProps) {
                   />
                 </button>
               </Show>
-              <button
-                type="button"
-                class="locate-photo"
-                aria-pressed={props.manualPhoto === match.photo.id ? "true" : "false"}
-                aria-label={`Set location for ${match.photo.name}`}
-                title="Set location on map"
-                onClick={() => props.onPlace(match.photo)}
-              >
-                <span
-                  class="material-icon"
-                  style={{ "mask-image": `url("${addLocationIcon}")` }}
-                  aria-hidden="true"
-                />
-              </button>
+              <SetLocationButton photo={match.photo} />
               <button
                 type="button"
                 class="preview-photo"
                 aria-haspopup="dialog"
                 aria-label={`Preview ${match.photo.name}, ${matchLabel(match)}`}
-                onClick={() => setPreview(match.photo)}
+                onClick={(event) => openPreview(event, match.photo)}
               >
                 <span>{match.photo.name}</span>
                 <Show when={!list.grouped}>
@@ -387,30 +504,82 @@ export function AlignmentStep(props: AlignmentProps) {
           {props.kept} kept · {props.matches.length - props.matched - props.kept} unmatched
         </span>
       </div>
-      <label class="checkbox-row mt-4">
-        <input
-          type="checkbox"
-          checked={unmatchedOnly()}
-          onChange={(event) => setUnmatchedOnly(event.currentTarget.checked)}
-        />{" "}
-        Show only unmatched
-      </label>
-      <Show when={unmatchedOnly()} fallback={<MatchList matches={props.matches} />}>
-        <Show when={unmatched().size} fallback={<p class="muted mt-3">No unmatched photos.</p>}>
-          <div class="unmatched-groups">
-            <For each={[...unmatched().keys()]}>
-              {(reason) => (
-                <details open>
-                  <summary>
-                    {reason} <span>{unmatched().get(reason)?.length}</span>
-                  </summary>
-                  <MatchList matches={unmatched().get(reason) ?? []} grouped />
-                </details>
-              )}
-            </For>
+      <div class="match-tools">
+        <label class="checkbox-row">
+          <input
+            type="checkbox"
+            checked={unmatchedOnly()}
+            onChange={(event) => {
+              setUnmatchedOnly(event.currentTarget.checked)
+              clearSelection()
+            }}
+          />{" "}
+          Show only unmatched
+        </label>
+        <div class="view-switch" role="group" aria-label="Alignment view">
+          <button
+            type="button"
+            class="small-button"
+            aria-pressed={grid() ? "false" : "true"}
+            onClick={() => setGrid(false)}
+          >
+            List
+          </button>
+          <button
+            type="button"
+            class="small-button"
+            aria-pressed={grid() ? "true" : "false"}
+            onClick={() => setGrid(true)}
+          >
+            Grid
+          </button>
+        </div>
+      </div>
+      <div>
+        <Show when={selectedPhotos().length > 0}>
+          <div class="match-selection">
+            <span aria-live="polite">{selectedPhotos().length} selected</span>
+            <button type="button" class="text-button" onClick={clearSelection}>
+              Clear
+            </button>
           </div>
         </Show>
-      </Show>
+        <Show
+          when={unmatchedOnly()}
+          fallback={
+            <Show when={grid()} fallback={<MatchList matches={props.matches} />}>
+              <MatchGrid matches={props.matches} />
+            </Show>
+          }
+        >
+          <Show when={unmatched().size} fallback={<p class="muted mt-3">No unmatched photos.</p>}>
+            <div class="unmatched-groups">
+              <For each={[...unmatched().keys()]}>
+                {(reason) => (
+                  <Show
+                    when={grid()}
+                    fallback={
+                      <details open>
+                        <summary>
+                          {reason} <span>{unmatched().get(reason)?.length}</span>
+                        </summary>
+                        <MatchList matches={unmatched().get(reason) ?? []} grouped />
+                      </details>
+                    }
+                  >
+                    <section>
+                      <h3>
+                        {reason} <span>{unmatched().get(reason)?.length}</span>
+                      </h3>
+                      <MatchGrid matches={unmatched().get(reason) ?? []} grouped />
+                    </section>
+                  </Show>
+                )}
+              </For>
+            </div>
+          </Show>
+        </Show>
+      </div>
       <Show when={preview()} keyed>
         {(photo) => <PhotoPreview photo={photo} onClose={() => setPreview(undefined)} />}
       </Show>

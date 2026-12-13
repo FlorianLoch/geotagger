@@ -38,9 +38,9 @@ interface MapProps {
   focus?: { id: string }
   onSelect: (id: string | null) => void
   dark: boolean
-  manualPhoto?: Photo
+  placementPhotos: Photo[]
   hasManualLocation: boolean
-  onSetLocation: (id: string, position: Position | undefined) => void
+  onSetLocation: (ids: string[], position: Position | undefined) => void
   onCancelPlacement: () => void
   canEdit: boolean
   onRemoveMarker: (id: string) => void
@@ -153,8 +153,6 @@ function photoCard(match: Match, removeMarker: () => void) {
   const remove = document.createElement("button")
   remove.type = "button"
   remove.className = "remove-marker"
-  remove.title = "Remove marker"
-  remove.setAttribute("aria-label", `Remove marker for ${match.photo.name}`)
   const icon = document.createElement("span")
   icon.className = "material-icon"
   icon.style.maskImage = `url("${deleteIcon}")`
@@ -169,6 +167,12 @@ function photoCard(match: Match, removeMarker: () => void) {
 
   function update(current: Match, canEdit: boolean) {
     remove.hidden = !canEdit
+    const action =
+      current.status === "matched" && current.source === "manual"
+        ? "Clear manual location"
+        : "Remove marker"
+    remove.title = action
+    remove.setAttribute("aria-label", `${action} for ${current.photo.name}`)
     title.textContent = current.photo.name
     const values = [
       ["Camera", formatCameraTime(current.photo.captured)],
@@ -206,7 +210,9 @@ export function PhotoMap(props: MapProps) {
   const [map, setMap] = createSignal<Map>()
   const [styleRevision, setStyleRevision] = createSignal(0)
   const [problem, setProblem] = createSignal("")
-  const [dragOver, setDragOver] = createSignal(false)
+  const [dropPoint, setDropPoint] = createSignal<[number, number]>()
+  const placementIds = () => props.placementPhotos.map(({ id }) => id)
+  const placing = () => props.placementPhotos.length > 0
 
   function clearSelection() {
     props.onSelect(null)
@@ -217,27 +223,44 @@ export function PhotoMap(props: MapProps) {
     openPhoto = undefined
   }
 
-  function placeAt(id: string, point: LngLat) {
+  function placeAt(ids: string[], point: LngLat) {
     const { lat, lng } = point.wrap()
-    props.onSetLocation(id, { latitude: lat, longitude: lng })
+    props.onSetLocation(ids, { latitude: lat, longitude: lng })
+  }
+
+  function dragPoint(event: DragEvent): [number, number] {
+    const { left, top } = container.getBoundingClientRect()
+    return [event.clientX - left, event.clientY - top]
+  }
+
+  function clearDropMarker() {
+    setDropPoint(undefined)
   }
 
   function acceptDrag(event: DragEvent) {
-    if (!props.canEdit || !map() || !event.dataTransfer?.types.includes(photoDragType)) return
+    if (
+      !props.canEdit ||
+      event.target !== map()?.getCanvas() ||
+      !event.dataTransfer?.types.includes(photoDragType)
+    ) {
+      clearDropMarker()
+      return
+    }
     event.preventDefault()
     event.dataTransfer.dropEffect = "move"
-    setDragOver(true)
+    setDropPoint(dragPoint(event))
   }
 
-  function dropPhoto(event: DragEvent) {
-    setDragOver(false)
+  function dropPhotos(event: DragEvent) {
+    clearDropMarker()
     const instance = map()
-    const id = event.dataTransfer?.getData(photoDragType)
-    if (!props.canEdit || !instance || !id || !props.matches.some((match) => match.photo.id === id))
-      return
+    if (!props.canEdit || !instance || event.target !== instance.getCanvas()) return
+    const data = event.dataTransfer?.getData(photoDragType)
+    if (!data) return
     event.preventDefault()
-    const { left, top } = container.getBoundingClientRect()
-    placeAt(id, instance.unproject([event.clientX - left, event.clientY - top]))
+    const known = new Set(props.matches.map(({ photo }) => photo.id))
+    const ids = [...new Set(data.split("\n"))].filter((id) => known.has(id))
+    if (ids.length) placeAt(ids, instance.unproject(dragPoint(event)))
   }
 
   onSettled(() => {
@@ -266,8 +289,8 @@ export function PhotoMap(props: MapProps) {
     })
     instance.on("click", (event) =>
       untrack(() => {
-        if (props.manualPhoto) {
-          placeAt(props.manualPhoto.id, event.lngLat)
+        if (placing()) {
+          placeAt(placementIds(), event.lngLat)
           return
         }
         if (!instance.getLayer("photo-dots")) return
@@ -278,20 +301,22 @@ export function PhotoMap(props: MapProps) {
       })
     )
     instance.on("mouseenter", "photo-dots", () => {
-      if (!untrack(() => props.manualPhoto)) instance.getCanvas().style.cursor = "pointer"
+      if (!untrack(placing)) instance.getCanvas().style.cursor = "pointer"
     })
     instance.on("mouseleave", "photo-dots", () => {
-      if (!untrack(() => props.manualPhoto)) instance.getCanvas().style.cursor = ""
+      if (!untrack(placing)) instance.getCanvas().style.cursor = ""
     })
     function cancelWithEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && props.manualPhoto && !document.querySelector("dialog[open]"))
+      if (event.key === "Escape" && placing() && !document.querySelector("dialog[open]"))
         props.onCancelPlacement()
     }
     window.addEventListener("keydown", cancelWithEscape)
+    window.addEventListener("dragend", clearDropMarker)
     setMap(instance)
 
     return () => {
       window.removeEventListener("keydown", cancelWithEscape)
+      window.removeEventListener("dragend", clearDropMarker)
       removePopup()
       instance.remove()
     }
@@ -381,7 +406,7 @@ export function PhotoMap(props: MapProps) {
   )
 
   createEffect(
-    () => [map(), Boolean(props.manualPhoto)] as const,
+    () => [map(), placing()] as const,
     ([instance, placing]) => {
       if (instance) instance.getCanvas().style.cursor = placing ? "crosshair" : ""
     }
@@ -408,58 +433,67 @@ export function PhotoMap(props: MapProps) {
   )
 
   return (
-    <section
-      class={["map-frame", { "map-drop-target": dragOver() }]}
-      aria-label="GPX and photo map"
-    >
+    <section class="map-frame" aria-label="GPX and photo map">
       <div
         class="map-canvas"
         ref={container}
         onDragOver={acceptDrag}
-        onDrop={dropPhoto}
+        onDrop={dropPhotos}
         onDragLeave={(event) => {
-          if (!(event.relatedTarget instanceof Node) || !container.contains(event.relatedTarget))
-            setDragOver(false)
+          if (event.relatedTarget !== map()?.getCanvas()) clearDropMarker()
         }}
       />
+      <Show when={dropPoint()}>
+        {(point) => (
+          <div
+            class="map-drop-marker"
+            style={{ left: `${point()[0]}px`, top: `${point()[1]}px` }}
+            aria-hidden="true"
+          />
+        )}
+      </Show>
       <Show when={problem()}>
         <p class="map-warning" role="status">
           {problem()}
         </p>
       </Show>
-      <Show when={props.manualPhoto}>
-        {(photo) => (
-          <div class="map-placement" aria-label="Manual map location">
-            <p role="status">
-              Choose a location on the map for <strong>{photo().name}</strong>.
-            </p>
-            <div class="map-placement-actions">
+      <Show when={placing()}>
+        <div class="map-placement" aria-label="Manual map location">
+          <p role="status">
+            Choose a location on the map for{" "}
+            <strong>
+              {props.placementPhotos.length === 1
+                ? props.placementPhotos[0].name
+                : props.placementPhotos.length + " photos"}
+            </strong>
+            .
+          </p>
+          <div class="map-placement-actions">
+            <button
+              type="button"
+              class="small-button"
+              disabled={!map()}
+              onClick={() => {
+                const center = map()?.getCenter()
+                if (center) placeAt(placementIds(), center)
+              }}
+            >
+              Use map center
+            </button>
+            <Show when={props.hasManualLocation}>
               <button
                 type="button"
-                class="small-button"
-                disabled={!map()}
-                onClick={() => {
-                  const center = map()?.getCenter()
-                  if (center) placeAt(photo().id, center)
-                }}
+                class="text-button"
+                onClick={() => props.onSetLocation(placementIds(), undefined)}
               >
-                Use map center
+                Clear manual location
               </button>
-              <Show when={props.hasManualLocation}>
-                <button
-                  type="button"
-                  class="text-button"
-                  onClick={() => props.onSetLocation(photo().id, undefined)}
-                >
-                  Clear manual location
-                </button>
-              </Show>
-              <button type="button" class="text-button" onClick={props.onCancelPlacement}>
-                Cancel
-              </button>
-            </div>
+            </Show>
+            <button type="button" class="text-button" onClick={() => props.onCancelPlacement()}>
+              Cancel
+            </button>
           </div>
-        )}
+        </div>
       </Show>
       <div class="maplibregl-ctrl map-key" ref={legend} hidden={!map()} aria-label="Map legend">
         <span>

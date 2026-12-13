@@ -23,9 +23,11 @@ The app and the Vite development server listen on `127.0.0.1` only.
 2. Check the camera timezone and adjust the signed clock correction until the dots align with the GPX track.
    A positive correction moves a photo later along the track.
    Enable gap interpolation to estimate positions between consecutive segments of a single GPX file.
-   Use **Set location on map** beside a photo to place it manually.
-   You can also drag a photo from the Alignment list onto the map.
-   To skip a photo, remove its marker from the map popover and use **Restore marker** in the list to bring it back.
+   Drag a photo from either alignment view onto the map and use the crosshair to aim the drop.
+   Use the checkboxes or Shift-click to select a range, then drag any checked photo to give the whole selection the same location.
+   You can also use the **Set location on map** icon to place a photo or the checked group.
+   Use the trash icon in a photo’s map popover to clear a manual placement or skip a GPS or GPX marker.
+   Use **Restore marker** in the list to bring back a skipped marker.
 3. Review the proposed changes and write GPS.
    Each file gets a write, skip, or failure result.
 

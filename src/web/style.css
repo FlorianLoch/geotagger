@@ -294,11 +294,18 @@ h2 {
 .match-list li {
   @apply gap-1;
 }
+.match-list input {
+  @apply ml-1 size-4 shrink-0 cursor-pointer;
+}
 .match-list .locate-photo {
   @apply size-8 shrink-0 justify-center p-0 text-accent;
 }
 .match-list .preview-photo {
-  @apply min-w-0 flex-1 cursor-grab active:cursor-grabbing;
+  @apply min-w-0 flex-1;
+}
+.match-list .preview-photo,
+.photo-tile .preview-photo {
+  @apply cursor-grab active:cursor-grabbing;
 }
 .unmatched-groups {
   @apply mt-2;
@@ -318,12 +325,68 @@ h2 {
 .unmatched-groups .match-list {
   @apply mt-0;
 }
-
+.match-tools,
+.match-selection,
 .batch-code {
   @apply flex items-center gap-2;
 }
+.match-tools {
+  @apply mt-4 justify-between;
+}
+.view-switch {
+  @apply flex gap-1;
+}
+.view-switch [aria-pressed="true"],
+.photo-tile:has(:checked) {
+  @apply border-accent bg-tint text-accent;
+}
+.match-selection {
+  @apply sticky top-0 z-[1] mt-2 bg-surface py-2 text-xs;
+}
+.match-selection > span,
 .batch-code input {
   @apply min-w-0 flex-1;
+}
+.match-grid {
+  @apply grid grid-cols-2 gap-2 py-2;
+}
+.unmatched-groups section h3 {
+  @apply flex justify-between px-2 pt-2 text-sm font-semibold;
+}
+.unmatched-groups section h3 span {
+  @apply text-subtle tabular-nums;
+}
+.photo-tile {
+  @apply relative min-w-0 overflow-hidden rounded-lg border border-line bg-paper;
+}
+.photo-tile > input {
+  @apply absolute top-0 left-0 z-[1] m-0.5 size-6 cursor-pointer;
+}
+.photo-tile .preview-photo {
+  @apply block w-full min-w-0 text-left;
+}
+.photo-tile .set-location {
+  @apply absolute top-1 right-1 z-[1] grid size-8 place-items-center rounded-lg bg-surface/95 text-accent shadow-sm;
+}
+.photo-tile .set-location:hover,
+.photo-tile .set-location[aria-pressed="true"] {
+  @apply bg-tint;
+}
+.tile-preview {
+  @apply grid aspect-[3/2] place-items-center overflow-hidden bg-tint text-xs text-subtle;
+}
+.tile-preview img {
+  @apply size-full object-cover;
+}
+.tile-name,
+.photo-tile small {
+  @apply block truncate px-2;
+}
+.tile-name {
+  @apply pt-1.5 pb-1 text-xs font-semibold;
+}
+.photo-tile small {
+  @apply pb-1.5 text-[11px] text-subtle;
 }
 
 .control-group {
@@ -506,9 +569,20 @@ input[type="range"] {
 .map-placement-actions {
   @apply mt-2 flex flex-wrap gap-2;
 }
-.map-drop-target::after {
+.map-drop-marker {
+  @apply pointer-events-none absolute z-[4] grid size-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-[#102b31]/85 shadow-md;
+  outline: 2px solid #102b31;
+}
+.map-drop-marker::before,
+.map-drop-marker::after {
   content: "";
-  @apply pointer-events-none absolute inset-1 z-[3] rounded-xl border-2 border-dashed border-track;
+  @apply absolute rounded-full bg-white;
+}
+.map-drop-marker::before {
+  @apply h-0.5 w-5;
+}
+.map-drop-marker::after {
+  @apply h-5 w-0.5;
 }
 .map-canvas .maplibregl-popup-content {
   @apply rounded-xl bg-surface p-3 text-ink shadow-lg;
