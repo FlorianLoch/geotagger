@@ -1,6 +1,7 @@
 # Geotagger
 
-Geotagger matches the capture times of DNG and Sony ARW photographs against local GPX recordings.
+Geotagger matches photo capture times against local GPX recordings.
+It supports DNG, Sony ARW, Nikon NEF, Canon CR2, CR3 and CRW, HEIC, and JPEG (`.jpg` and `.jpeg`).
 The app runs on the computer that holds the files.
 
 ## Run locally
@@ -29,9 +30,9 @@ The app and the Vite development server listen on `127.0.0.1` only.
    Each file gets a write, skip, or failure result.
 
 Geotagger keeps existing GPS by default.
-DNG coordinates are written to embedded EXIF and XMP.
-Sony ARW coordinates go into a same-name XMP sidecar, with other sidecar metadata preserved.
-Geotagger verifies the staged metadata and retains an adjacent `_original` backup when replacing a DNG or existing sidecar.
+DNG, HEIC, and JPEG coordinates are written to embedded EXIF and XMP.
+Sony, Nikon, and Canon RAW coordinates go into a same-name XMP sidecar, with other sidecar metadata preserved.
+Geotagger verifies the staged metadata and retains an adjacent `_original` backup when replacing an image or existing sidecar.
 The write review can remove backups created by that batch after each successful write.
 Lightroom Classic can read the disk metadata on import or through **Metadata → Read Metadata From File** for photos already in its catalog.
 

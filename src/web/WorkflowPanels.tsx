@@ -64,7 +64,7 @@ export function SelectionStep(props: SelectionProps) {
       <h2>Select {label()}</h2>
       <p class="step-help">
         {isPhotos()
-          ? "Choose the DNG and Sony ARW files to geotag."
+          ? "Choose the photos you want to geotag."
           : "Choose GPX recordings or continue to place photos manually."}
       </p>
       <Show when={props.catalogName && !isPhotos()}>
@@ -470,7 +470,7 @@ export function WriteStep(props: {
         <p class="step-help">
           {props.destination === "lightroom"
             ? "Review and confirm the batch in Lightroom. Lightroom checks existing GPS before applying."
-            : "DNG coordinates are embedded. Sony ARW coordinates are written to XMP sidecars."}
+            : "DNG, HEIC, and JPEG use embedded metadata. Other RAW formats use XMP sidecars."}
         </p>
         <div class="match-summary">
           <b>{props.matched} ready to write</b>

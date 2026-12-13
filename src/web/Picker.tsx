@@ -41,7 +41,7 @@ function FolderConfirmation(props: { count: number; onBack: () => void; onScan: 
         <h2 id="folder-confirmation-title">Scan selected folders?</h2>
       </header>
       <p class="folder-confirmation-description" id="folder-confirmation-description">
-        Geotagger will look for DNG and ARW files in{" "}
+        Geotagger will look for supported photos in{" "}
         {props.count === 1 ? "the selected folder" : `all ${props.count} selected folders`},
         including subfolders.
       </p>
@@ -232,7 +232,15 @@ export function Picker(props: PickerProps) {
       <div class="picker-list">
         <div class="picker-items" inert={pending()} aria-busy={pending() ? "true" : "false"}>
           <Show when={entries().length === 0 && !pending() && !error()}>
-            <p class="empty-folder">No matching files or folders here.</p>
+            <p class="empty-folder">
+              No matching files or folders here.
+              <Show when={props.kind === "photos"}>
+                <span class="mt-1 block">
+                  Supported image formats are DNG (.dng), Sony ARW (.arw), Nikon NEF (.nef), Canon
+                  RAW (.cr2, .cr3, .crw), HEIC (.heic), and JPEG (.jpg, .jpeg).
+                </span>
+              </Show>
+            </p>
           </Show>
           <For each={entries()}>
             {(entry) => (

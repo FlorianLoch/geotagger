@@ -12,6 +12,10 @@ local json = require "dkjson"
 local geotagger = {}
 local prefs = LrPrefs.prefsForPlugin()
 local defaultPort = 4179
+local photoExtensions = {
+    dng = true, arw = true, nef = true, cr2 = true, cr3 = true, crw = true,
+    heic = true, jpg = true, jpeg = true,
+}
 
 local function validatePort(value)
     local port = tonumber(value)
@@ -113,7 +117,7 @@ function geotagger.sendSelection()
         local item = metadata[photo]
         local extension = item and item.path and item.path:match("%.([^%.\\/]+)$")
         extension = extension and extension:lower()
-        if item and item.uuid and (extension == "dng" or extension == "arw") then
+        if item and item.uuid and photoExtensions[extension] then
             photos[#photos + 1] = {
                 path = item.path,
                 uuid = item.uuid,
@@ -124,12 +128,12 @@ function geotagger.sendSelection()
         end
     end
     if #photos == 0 then
-        LrDialogs.message("Geotagger", "Select at least one DNG or ARW photo.", "info")
+        LrDialogs.message("Geotagger", "Select at least one photo in a supported format.", "info")
         return
     end
     if skipped > 0 then
         local choice = LrDialogs.confirm("Open Geotagger",
-            "Send " .. #photos .. " DNG or ARW photos. " .. skipped .. " unsupported items will be skipped.",
+            skipped .. " of the selected items are unsupported. Open the remaining " .. #photos .. " in Geotagger?",
             "Open Geotagger", "Cancel")
         if choice ~= "ok" then return end
     end

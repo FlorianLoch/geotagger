@@ -182,7 +182,9 @@ function AppView() {
           setDestination("lightroom")
           setStep(1)
         } else {
-          setError("No accessible DNG or ARW files were found in the Lightroom selection.")
+          setError(
+            "No accessible photos in supported formats were found in the Lightroom selection."
+          )
         }
         history.replaceState(null, "", location.pathname + location.search)
       } catch (problem) {
@@ -268,7 +270,7 @@ function AppView() {
         setManual({})
         setExcluded(new Set<string>())
         if (!photos.items.length && !photos.failures.length)
-          setError("No DNG or ARW files found in the selection.")
+          setError("No photos in supported formats were found in the selection.")
       } else setTracks(responseData(await api.tracks.post({ paths: choice.paths })))
     } catch (problem) {
       setError(failure(problem))

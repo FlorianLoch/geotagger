@@ -1,8 +1,9 @@
 import { constants } from "node:fs"
-import { copyFile, lstat, mkdtemp, rename, rm, unlink } from "node:fs/promises"
+import { copyFile, lstat, mkdtemp, readFile, rename, rm, unlink } from "node:fs/promises"
 import { basename, dirname, extname, join } from "node:path"
 import { ExifTool, type WriteTags } from "exiftool-vendored"
 import type { Photo, Position } from "../shared/alignment"
+import { photoFormat, usesSidecar } from "../shared/photo-formats"
 import { messageOf } from "../shared/results"
 
 const exiftool = new ExifTool({
@@ -36,6 +37,8 @@ const readArgs = [
   "-n",
   "-a",
   "-FileType",
+  "-MajorBrand",
+  "-CompatibleBrands",
   "-DateTimeOriginal",
   "-SubSecTimeOriginal",
   "-OffsetTimeOriginal",
@@ -84,6 +87,7 @@ function gps(tags: RawTags, group: "XMP-exif" | "GPS"): Position | null {
 function capture(tags: RawTags, sidecarTags?: RawTags) {
   const rawTime =
     tags["ExifIFD:DateTimeOriginal"] ??
+    tags["CanonRaw:DateTimeOriginal"] ??
     sidecarTags?.["XMP-exif:DateTimeOriginal"] ??
     tags["XMP-exif:DateTimeOriginal"]
   const match = rawTime == null ? null : capturePattern.exec(String(rawTime))
@@ -95,6 +99,15 @@ function capture(tags: RawTags, sidecarTags?: RawTags) {
     captured: `${year}-${month}-${day}T${time}${/^\d{1,9}$/.test(subseconds) ? "." + subseconds : ""}`,
     offset: typeof offset === "string" && /^(?:Z|[+-]\d\d:\d\d)$/.test(offset) ? offset : null,
   }
+}
+
+function isHevcHeif(tags: RawTags) {
+  if (tags["File:FileType"] !== "HEIF") return false
+  const brands = tags["QuickTime:CompatibleBrands"]
+  return (
+    tags["QuickTime:MajorBrand"] === "heix" ||
+    (Array.isArray(brands) && brands.some((brand) => brand === "heic" || brand === "heix"))
+  )
 }
 
 async function fileVersion(path: string): Promise<Version | null> {
@@ -135,14 +148,11 @@ export async function inspectPhoto(
   const version = await fileVersion(path)
   if (!version) throw new Error("The photo is no longer available")
   const tags = await read(path)
-  const format = tags["File:FileType"]
-  if (
-    (format !== "ARW" && format !== "DNG") ||
-    "." + format.toLowerCase() !== extname(path).toLowerCase()
-  ) {
-    throw new Error("This file is not a supported DNG or ARW")
+  const format = photoFormat(extname(path))
+  if (!format || (tags["File:FileType"] !== format && !(format === "HEIC" && isHevcHeif(tags)))) {
+    throw new Error("The file contents do not match a supported image format")
   }
-  const sidecar = format === "ARW" ? await findSidecar(path) : null
+  const sidecar = usesSidecar(format) ? await findSidecar(path) : null
   const sidecarTags = sidecar?.version ? await read(sidecar.path) : undefined
   const position =
     (sidecarTags && gps(sidecarTags, "XMP-exif")) || gps(tags, "XMP-exif") || gps(tags, "GPS")
@@ -162,10 +172,19 @@ export async function inspectPhoto(
   }
 }
 
-export async function preview(photo: LocalPhoto): Promise<Buffer | null> {
-  for (const tag of ["PreviewImage", "JpgFromRaw", "ThumbnailImage"] as const) {
+export async function preview(photo: LocalPhoto): Promise<Blob | Uint8Array<ArrayBuffer> | null> {
+  if (photo.photo.format === "JPEG") {
+    const file = Bun.file(photo.path)
+    return (await file.exists()) ? file : null
+  }
+  for (const tag of ["PreviewImage", "JpgFromRaw", "OtherImage", "ThumbnailImage"] as const) {
     const bytes = await exiftool.extractBinaryTagToBuffer(tag, photo.path).catch(() => null)
-    if (bytes && bytes[0] === 0xff && bytes[1] === 0xd8) return bytes
+    if (bytes && bytes[0] === 0xff && bytes[1] === 0xd8) return new Uint8Array(bytes)
+  }
+  if (photo.photo.format === "HEIC") {
+    const { default: convert } = await import("heic-convert")
+    const buffer = await readFile(photo.path)
+    return new Uint8Array(await convert({ buffer, format: "JPEG", quality: 0.85 }))
   }
   return null
 }
@@ -181,7 +200,7 @@ function matches(actual: Position | null, expected: Position) {
   )
 }
 
-function gpsTags(position: Position, dng: boolean): WriteTags {
+function gpsTags(position: Position, embedded: boolean): WriteTags {
   const { latitude, longitude, elevation } = position
   const altitude = elevation === undefined ? "" : Math.abs(elevation)
   const altitudeRef =
@@ -192,7 +211,7 @@ function gpsTags(position: Position, dng: boolean): WriteTags {
     "XMP-exif:GPSAltitude": altitude,
     "XMP-exif:GPSAltitudeRef": altitudeRef,
   }
-  if (dng) {
+  if (embedded) {
     Object.assign(tags, {
       "EXIF:GPSLatitude": Math.abs(latitude),
       "EXIF:GPSLatitudeRef": latitude < 0 ? "S" : "N",
@@ -232,34 +251,36 @@ async function assertCurrent(photo: LocalPhoto) {
 
 export async function writePosition(photo: LocalPhoto, expected: Position, removeBackup = false) {
   await assertCurrent(photo)
-  const dng = photo.photo.format === "DNG"
+  const embedded = photo.sidecar === null
   const target = photo.sidecar ?? photo.path
-  const targetExists = dng || Boolean(photo.sidecarVersion)
-  const original = targetExists ? await read(target, dng) : null
+  const targetExists = embedded || Boolean(photo.sidecarVersion)
+  const original = targetExists ? await read(target, embedded) : null
   const alreadyMatches =
     original &&
     matches(gps(original, "XMP-exif"), expected) &&
-    (!dng || matches(gps(original, "GPS"), expected))
+    (!embedded || matches(gps(original, "GPS"), expected))
   if (alreadyMatches) return { unchanged: true } as const
 
   const temp = await mkdtemp(join(dirname(target), ".geotagger-"))
-  const staged = join(temp, dng ? "staged.dng" : "staged.xmp")
+  const staged = join(temp, "staged" + extname(target))
   try {
     if (targetExists) await copyFile(target, staged)
-    await exiftool.write(staged, gpsTags(expected, dng), { writeArgs: ["-overwrite_original"] })
-    const updated = await read(staged, dng)
+    await exiftool.write(staged, gpsTags(expected, embedded), {
+      writeArgs: ["-overwrite_original"],
+    })
+    const updated = await read(staged, embedded)
     if (
       !matches(gps(updated, "XMP-exif"), expected) ||
-      (dng && !matches(gps(updated, "GPS"), expected))
+      (embedded && !matches(gps(updated, "GPS"), expected))
     ) {
       throw new Error("GPS read-back did not match the preview")
     }
     if (
-      dng &&
+      embedded &&
       (typeof original?.["File:ImageDataHash"] !== "string" ||
         original["File:ImageDataHash"] !== updated["File:ImageDataHash"])
     ) {
-      throw new Error("Could not verify the DNG image data")
+      throw new Error(`Could not verify the ${photo.photo.format} image data`)
     }
 
     await assertCurrent(photo)

@@ -1,4 +1,5 @@
 import { Temporal } from "@js-temporal/polyfill"
+import type { PhotoFormat } from "./photo-formats"
 
 export interface Position {
   latitude: number
@@ -20,7 +21,7 @@ export interface Track {
 export interface Photo {
   id: string
   name: string
-  format: "DNG" | "ARW"
+  format: PhotoFormat
   captured: string | null
   offset: string | null
   gps: Position | null

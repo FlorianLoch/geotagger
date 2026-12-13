@@ -60,7 +60,7 @@ async function executeWrite(
       ...item,
       status: "written",
       message:
-        (photo.format === "ARW" ? "XMP sidecar verified" : "DNG EXIF and XMP verified") +
+        (local.sidecar ? "XMP sidecar verified" : `${photo.format} EXIF and XMP verified`) +
         note +
         (result.backupWarning ? " · Backup kept (" + result.backupWarning + ")" : ""),
       backup: result.backup,
@@ -195,9 +195,9 @@ const app = new Elysia()
       .get("/preview/:id", async ({ params, status }) => {
         const item = photos.get(params.id)
         if (!item) return status(404, "Photo not found")
-        const image = await preview(item)
-        if (!image) return status(404, "This file has no embedded JPEG preview")
-        return new Response(new Uint8Array(image), {
+        const image = await preview(item).catch(() => null)
+        if (!image) return status(404, "No preview is available for this photo")
+        return new Response(image, {
           headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=300" },
         })
       })

@@ -2,7 +2,16 @@ import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { inspectFiles, scanPhotoFolders } from "./files"
+import { accepts, inspectFiles, scanPhotoFolders } from "./files"
+
+test("recognizes supported photo extensions in mixed case", () => {
+  for (const extension of ["Dng", "ArW", "NEF", "Cr2", "CR3", "CrW", "HEIC", "JPG", "Jpeg"]) {
+    expect(accepts("photo." + extension, "photos")).toBe(true)
+  }
+  for (const extension of ["gpx", "xmp", "png", "jpg_original"]) {
+    expect(accepts("photo." + extension, "photos")).toBe(false)
+  }
+})
 
 test("loads nested photos once when file and folder selections overlap", async () => {
   const temp = await mkdtemp(join(tmpdir(), "geotagger-folders-"))

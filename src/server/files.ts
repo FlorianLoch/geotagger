@@ -1,5 +1,6 @@
 import { readdir, realpath, stat } from "node:fs/promises"
 import { homedir, userInfo } from "node:os"
+import { photoFormat } from "../shared/photo-formats"
 import { messageOf, type FileSelection } from "../shared/results"
 import { basename, dirname, extname, isAbsolute, join, parse } from "node:path"
 
@@ -7,7 +8,7 @@ export type FileKind = "photos" | "tracks"
 
 export function accepts(path: string, kind: FileKind) {
   const extension = extname(path).toLowerCase()
-  return kind === "photos" ? extension === ".dng" || extension === ".arw" : extension === ".gpx"
+  return kind === "photos" ? photoFormat(extension) !== undefined : extension === ".gpx"
 }
 
 export async function filePath(path: string, kind: FileKind) {
