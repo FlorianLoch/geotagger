@@ -170,7 +170,7 @@ h2 { @apply text-[21px] leading-tight font-bold tracking-tight; }
 
 .control-group { @apply mb-4 grid gap-2 text-sm; }
 .control-group > label:first-child, .offset-heading > label { @apply font-bold; }
-.control-group input:not([type="checkbox"]):not([type="range"]), .picker input:not([type="checkbox"]) {
+.control-group input:not([type="checkbox"]):not([type="range"]), .control-group select, .picker input:not([type="checkbox"]) {
   @apply min-w-0 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm;
 }
 .checkbox-row { @apply flex items-start gap-2 text-[13px] leading-snug text-subtle; }

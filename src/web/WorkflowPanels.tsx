@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { mapPosition, matchLabel, type Alignment, type Match, type Photo, type Track } from "../shared/alignment";
 import type { Failure, FileSelection, WriteJob } from "../shared/results";
 import type { FileKind } from "../server/files";
+import type { batchProgress } from "../server/lightroom";
 import { photoDragType } from "./PhotoMap";
 import { PhotoPreview } from "./PhotoPreview";
 import placeIcon from "./icons/place.svg?inline";
@@ -33,6 +34,7 @@ interface SelectionProps {
   photos: FileSelection<Photo>;
   tracks: FileSelection<Track>;
   cameraRange: [string, string] | null;
+  catalogName?: string;
   onBrowse: (kind: FileKind) => void;
 }
 
@@ -46,6 +48,10 @@ export function SelectionStep(props: SelectionProps) {
     <>
       <h2>Select {label()}</h2>
       <p class="step-help">{isPhotos() ? "Choose the DNG and Sony ARW files to geotag." : "Choose GPX recordings or continue to place photos manually."}</p>
+      <Show when={props.catalogName && !isPhotos()}>
+        <p class="step-help">Photos selected in {props.catalogName}</p>
+        <Failures items={props.photos.failures} />
+      </Show>
       <button type="button" class="selection-button" onClick={() => props.onBrowse(props.kind)}>
         <span class="folder-glyph" aria-hidden="true" />
         <span>{selection().items.length ? "Change" : "Browse"} {label()}</span><span aria-hidden="true">›</span>
@@ -273,6 +279,8 @@ export function AlignmentStep(props: AlignmentProps) {
 export function WriteStep(props: {
   job: WriteJob | null; matched: number; total: number; useSrtm: boolean; preferSrtm: boolean;
   removeBackups: boolean; onRemoveBackups: (remove: boolean) => void;
+  catalogName?: string; destination: "files" | "lightroom"; onDestination: (destination: "files" | "lightroom") => void;
+  batch?: ReturnType<typeof batchProgress>; onDiscard: () => void;
 }) {
   const finished = () => props.job?.done === true;
   const groups = createMemo(() => {
@@ -286,18 +294,47 @@ export function WriteStep(props: {
   return (
     <>
       <h2 aria-live="polite">{finished() ? "Write results" : "Write GPS metadata"}</h2>
-      <Show when={!props.job}>
-        <p class="step-help">DNG coordinates are embedded. Sony ARW coordinates are written to XMP sidecars.</p>
+      <Show when={!props.job && !props.batch}>
+        <Show when={props.catalogName} fallback={
+          <div class="control-group">
+            <label for="destination">Destination</label>
+            <select id="destination" value={props.destination}
+              onChange={(event) => props.onDestination(event.currentTarget.value === "lightroom" ? "lightroom" : "files")}>
+              <option value="files">Photo files</option>
+              <option value="lightroom">Lightroom Classic catalog</option>
+            </select>
+          </div>
+        }>
+          <p class="step-help">Lightroom catalog · {props.catalogName}</p>
+        </Show>
+        <p class="step-help">{props.destination === "lightroom"
+          ? "Review and confirm the batch in Lightroom. Lightroom checks existing GPS before applying."
+          : "DNG coordinates are embedded. Sony ARW coordinates are written to XMP sidecars."}</p>
         <div class="match-summary"><b>{props.matched} ready to write</b><span>{props.total - props.matched} will be skipped</span></div>
         <Show when={props.useSrtm}>
           <p class="muted">{props.preferSrtm
             ? "Writes use SRTM elevation where available and fall back to GPX elevation."
             : "Writes use SRTM elevation when GPX elevation is missing."}</p>
         </Show>
-        <label class="checkbox-row mt-4">
-          <input type="checkbox" checked={props.removeBackups}
-            onChange={(event) => props.onRemoveBackups(event.currentTarget.checked)} /> Remove new _original backups after successful writes
-        </label>
+        <Show when={props.destination === "files"}>
+          <label class="checkbox-row mt-4">
+            <input type="checkbox" checked={props.removeBackups}
+              onChange={(event) => props.onRemoveBackups(event.currentTarget.checked)} /> Remove new _original backups after successful writes
+          </label>
+        </Show>
+      </Show>
+      <Show when={props.batch?.phase === "ready"}>
+        <div class="match-summary"><b>{props.batch?.ready} ready for Lightroom</b></div>
+        <p class="step-help mt-4">Open Lightroom to review and confirm the update.</p>
+        <div class="control-group">
+          <label for="lightroom-code">Batch code</label>
+          <input id="lightroom-code" readonly value={props.batch?.id} onFocus={(event) => event.currentTarget.select()} />
+        </div>
+        <p class="step-help">You can also paste this code into Library → Plug-in Extras → Apply Geotagger batch.</p>
+        <button type="button" class="small-button" onClick={props.onDiscard}>Discard batch</button>
+      </Show>
+      <Show when={props.batch?.phase === "applying"}>
+        <p class="step-help" role="status">Lightroom is applying the GPS updates.</p>
       </Show>
       <Show when={finished()}>
         <div class="result-groups">

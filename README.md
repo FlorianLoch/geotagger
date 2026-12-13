@@ -35,6 +35,26 @@ Geotagger verifies the staged metadata and retains an adjacent `_original` backu
 The write review can remove backups created by that batch after each successful write.
 Lightroom Classic can read the disk metadata on import or through **Metadata → Read Metadata From File** for photos already in its catalog.
 
+## Lightroom Classic plug-in
+
+1. In Lightroom Classic, open **File → Plug-in Manager → Add** and select [Geotagger.lrplugin](lightroom/Geotagger.lrplugin).
+2. Run `bun run build` and `bun run start --no-open` from the Geotagger folder.
+   The plug-in uses port `4179` by default.
+   If you use `bun run dev --no-open`, set port `5173` under **Library → Plug-in Extras → Geotagger connection**.
+3. In Lightroom Classic, select the photos and choose **Library → Plug-in Extras → Geotag selected photos**.
+   Geotagger opens in your browser with the selection loaded and reports any originals it cannot access.
+4. Align the photos, choose **Review writes → Prepare Lightroom batch**, and click **Open in Lightroom**.
+   Confirm the updates in Lightroom Classic.
+   If the browser link does not reach the plug-in, paste the batch code into **Library → Plug-in Extras → Apply Geotagger batch**.
+
+The handoff stays on `127.0.0.1` while Geotagger is running.
+For a selection from Lightroom, the plug-in verifies the source catalog and finds each photo by its Lightroom ID.
+If you started in Geotagger, choose **Lightroom Classic catalog** in the write review to find the photos by their full paths in the open catalog.
+Lightroom Classic applies the GPS and reports the result back to Geotagger.
+Lightroom Classic’s own metadata settings determine whether the catalog updates also reach files or sidecars.
+
+The plug-in bundles [dkjson 2.11](https://dkolf.de/dkjson-lua/) under its MIT license.
+
 ## Elevation
 
 Enable **Include elevation** to write altitude from the track where available.

@@ -1,8 +1,9 @@
 import { render } from "@solidjs/web";
-import { createMemo, createSignal, createStore, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js";
 import { indexTracks, matchCaptures, resolveCaptures, type Alignment, type ManualLocations, type Photo, type Position, type Track } from "../shared/alignment";
 import type { FileSelection, WriteJob } from "../shared/results";
 import type { FileKind } from "../server/files";
+import type { batchProgress } from "../server/lightroom";
 import { api, failure, responseData } from "./api";
 import { LoadingOverlay } from "./LoadingOverlay";
 import { PhotoMap } from "./PhotoMap";
@@ -13,6 +14,7 @@ import { AlignmentStep, SelectionStep, WriteStep } from "./WorkflowPanels";
 import "@fontsource-variable/nunito";
 import "./style.css";
 
+type CatalogBatch = ReturnType<typeof batchProgress>;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const steps = ["Photos", "GPX tracks", "Alignment", "Write GPS"];
 
@@ -45,22 +47,34 @@ function AppView() {
   });
   const [offsetInput, setOffsetInput] = createSignal("+00:00:00");
   const [job, setJob] = createSignal<WriteJob | null>(null);
-  const working = () => busy() || writing();
+  const [catalogName, setCatalogName] = createSignal<string>();
+  const [destination, setDestination] = createSignal<"files" | "lightroom">("files");
+  const [batch, setBatch] = createSignal<CatalogBatch>();
+  const working = () => busy() || writing() || batch()?.phase === "preparing";
+  const activeBatch = () => batch()?.done === false;
   const loadingLabel = () => {
     if (busy()) return step() === 0 ? "Reading photo metadata…" : "Reading GPX tracks…";
+    if (batch()?.phase === "preparing" || (writing() && destination() === "lightroom")) return "Preparing Lightroom batch…";
     if (writing()) return "Writing GPS…";
   };
   const writeProgress = () => {
+    const catalog = batch();
+    if (catalog?.phase === "preparing") return { completed: catalog.prepared, total: catalog.total };
     const current = job();
     if (writing() && current) return { completed: current.results.length, total: current.total };
   };
   const folders: Partial<Record<FileKind, string>> = {};
 
   const index = createMemo(() => indexTracks(tracks()));
-  const captures = createMemo(() => resolveCaptures(photos(), {
-    zone: alignment.zone.trim(),
-    useEmbeddedOffset: alignment.useEmbeddedOffset,
-  }));
+  const captures = createMemo(() => {
+    const selected = destination() === "lightroom" && !catalogName()
+      ? photos().map((photo) => ({ ...photo, gps: null }))
+      : photos();
+    return resolveCaptures(selected, {
+      zone: alignment.zone.trim(),
+      useEmbeddedOffset: alignment.useEmbeddedOffset,
+    });
+  });
   const matches = createMemo(() => matchCaptures(captures(), index(), alignment, manual(), excluded()));
   const taggedCount = createMemo(() => matches().filter((match) => match.status === "matched").length);
   const existingCount = createMemo(() => matches().filter((match) => match.status === "existing").length);
@@ -121,6 +135,88 @@ function AppView() {
     }));
   }
 
+  onSettled(() => {
+    const code = new URLSearchParams(location.hash.slice(1)).get("lightroom-selection");
+    if (!code) return;
+    void (async () => {
+      setBusy(true);
+      try {
+        let selection;
+        do {
+          const pending = responseData(await api.lightroom.selections({ code }).open.post());
+          selection = pending.selection;
+          if (!selection) await wait(350);
+        } while (!selection);
+        setPhotos(selection);
+        if (selection.items.length) {
+          setCatalogName(selection.catalogName);
+          setDestination("lightroom");
+          setStep(1);
+        } else {
+          setError("No accessible DNG or ARW files were found in the Lightroom selection.");
+        }
+        history.replaceState(null, "", location.pathname + location.search);
+      } catch (problem) {
+        setError(failure(problem));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  });
+
+  createEffect(
+    () => batch()?.done ? undefined : batch()?.id,
+    (id) => {
+      if (!id) return;
+      let watching = true;
+      void (async () => {
+        let failures = 0;
+        while (watching) {
+          try {
+            await wait(500);
+            if (!watching) return;
+            const response = await api.lightroom.batches({ id }).get();
+            if (!watching) return;
+            if (response.error?.status === 404) {
+              setError(failure(response.error));
+              setBatch(undefined);
+              return;
+            }
+            const current = responseData(response);
+            failures = 0;
+            setBatch(current);
+            if (current.done) {
+              setJob(current);
+              updatePhotos(current.photos);
+              return;
+            }
+          } catch {
+            if (!watching) return;
+            failures++;
+            if (failures === 3) {
+              setError("Geotagger lost its connection. Check Lightroom before preparing another batch.");
+              setBatch(undefined);
+              return;
+            }
+          }
+        }
+      })();
+      return () => { watching = false; };
+    },
+  );
+
+  async function discardBatch() {
+    const current = batch();
+    if (current?.phase !== "ready") return;
+    setError("");
+    try {
+      responseData(await api.lightroom.batches({ id: current.id }).discard.post());
+      setBatch(undefined);
+    } catch (problem) {
+      setError(failure(problem));
+    }
+  }
+
   async function load(kind: FileKind, choice: PickerChoice, directory: string) {
     folders[kind] = directory;
     setPicker(null);
@@ -133,6 +229,9 @@ function AppView() {
       if (kind === "photos") {
         const photos = responseData(await api.photos.post(choice));
         setPhotos(photos);
+        setCatalogName(undefined);
+        setDestination("files");
+        setBatch(undefined);
         setManual({});
         setExcluded(new Set<string>());
         if (!photos.items.length && !photos.failures.length) setError("No DNG or ARW files found in the selection.");
@@ -145,7 +244,7 @@ function AppView() {
   }
 
   async function write() {
-    if (working() || !validCorrection() || !taggedCount()) return;
+    if (working() || activeBatch() || !validCorrection() || !taggedCount()) return;
     setWriting(true);
     setError("");
     setJob(null);
@@ -157,6 +256,12 @@ function AppView() {
       excluded: [...excluded()],
     };
     try {
+      if (destination() === "lightroom") {
+        const queued = responseData(await api.lightroom.batches.post(selection));
+        setBatch(queued);
+        if (queued.done) setJob(queued);
+        return;
+      }
       const queued = responseData(await api.write.post({ ...selection, removeBackups: removeBackups() }));
       let current;
       do {
@@ -206,7 +311,7 @@ function AppView() {
               <Show when={error()}><p role="alert" class="warning">{error()}</p></Show>
               <Show when={step() < 2}>
                 <SelectionStep kind={step() === 0 ? "photos" : "tracks"}
-                  photos={photoSelection()} tracks={trackSelection()} cameraRange={cameraRange()}
+                  photos={photoSelection()} tracks={trackSelection()} cameraRange={cameraRange()} catalogName={catalogName()}
                   onBrowse={setPicker} />
               </Show>
               <Show when={step() === 2}>
@@ -232,7 +337,9 @@ function AppView() {
                 <WriteStep job={job()} matched={taggedCount()} total={photos().length}
                   useSrtm={alignment.elevation && alignment.useSrtm}
                   preferSrtm={alignment.preferSrtm}
-                  removeBackups={removeBackups()} onRemoveBackups={setRemoveBackups} />
+                  removeBackups={removeBackups()} onRemoveBackups={setRemoveBackups}
+                  catalogName={catalogName()} destination={destination()} onDestination={setDestination}
+                  batch={batch()} onDiscard={() => void discardBatch()} />
               </Show>
             </div>
 
@@ -241,9 +348,23 @@ function AppView() {
                 <button class="small-button back-button" type="button" disabled={working()} onClick={() => go(step() - 1)}>Back</button>
               </Show>
               <Show when={step() < 3} fallback={
-                <button class="primary-button" type="button" disabled={working() || !taggedCount() || !validCorrection()} onClick={() => void write()}>
-                  {writing() ? "Writing…" : job()?.done ? "Write again" : "Write GPS"}
-                </button>
+                <Show when={batch()?.phase === "ready"} fallback={
+                  <Show when={destination() === "lightroom" && job()?.done} fallback={
+                    <button class="primary-button" type="button"
+                      disabled={working() || activeBatch() || !taggedCount() || !validCorrection()} onClick={() => void write()}>
+                      {destination() === "lightroom" ? "Prepare Lightroom batch" : writing() ? "Writing…" : job()?.done ? "Write again" : "Write GPS"}
+                    </button>
+                  }>
+                    <button class="primary-button" type="button" onClick={() => { setBatch(undefined); setJob(null); }}>
+                      Review another batch
+                    </button>
+                  </Show>
+                }>
+                  <a class="primary-button"
+                    href={"lightroom://app.geotagger.lightroom/apply?port=" + (location.port || "80") + "&code=" + batch()?.id}>
+                    Open in Lightroom
+                  </a>
+                </Show>
               }>
                 <button class="primary-button" type="button" disabled={!canGo(step() + 1) || working() || (step() === 2 && !validCorrection())}
                   onClick={() => go(step() + 1)}>

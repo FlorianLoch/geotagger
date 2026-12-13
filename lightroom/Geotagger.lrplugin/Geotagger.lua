@@ -1,0 +1,256 @@
+local LrApplication = import "LrApplication"
+local LrBinding = import "LrBinding"
+local LrDialogs = import "LrDialogs"
+local LrFunctionContext = import "LrFunctionContext"
+local LrHttp = import "LrHttp"
+local LrPathUtils = import "LrPathUtils"
+local LrPrefs = import "LrPrefs"
+local LrTasks = import "LrTasks"
+local LrView = import "LrView"
+local json = require "dkjson"
+
+local geotagger = {}
+local prefs = LrPrefs.prefsForPlugin()
+local defaultPort = 4179
+
+local function validatePort(value)
+    local port = tonumber(value)
+    if not port or port % 1 ~= 0 or port < 1 or port > 65535 then
+        error("Enter a port between 1 and 65535.", 0)
+    end
+    return port
+end
+
+local function baseUrl(port)
+    return "http://127.0.0.1:" .. validatePort(port)
+end
+
+local function request(port, path, body)
+    local url = baseUrl(port) .. "/api/lightroom" .. path
+    local response, headers
+    if body then
+        response, headers = LrHttp.post(url, json.encode(body), {
+            { field = "Content-Type", value = "application/json" },
+        }, "POST", 10)
+    else
+        response, headers = LrHttp.get(url, nil, 10)
+    end
+    local status = headers and headers.status
+    if not status then
+        error("Start Geotagger in your terminal and check the plug-in connection port.", 0)
+    end
+    local payload = type(response) == "string" and json.decode(response)
+    if status < 200 or status >= 300 then
+        error(type(payload) == "table" and payload.message or "Geotagger returned HTTP " .. status .. ".", 0)
+    end
+    if type(payload) ~= "table" then error("Geotagger returned an invalid response.", 0) end
+    return payload
+end
+
+local function prompt(title, caption, initial, action)
+    local value
+    LrFunctionContext.callWithContext("Geotagger dialog", function(context)
+        local properties = LrBinding.makePropertyTable(context)
+        properties.value = initial
+        local factory = LrView.osFactory()
+        local result = LrDialogs.presentModalDialog({
+            title = title,
+            actionVerb = action,
+            contents = factory:column {
+                bind_to_object = properties,
+                spacing = factory:control_spacing(),
+                factory:static_text { title = caption },
+                factory:edit_field { value = LrView.bind("value"), width_in_chars = 44 },
+            },
+        })
+        if result == "ok" then value = properties.value end
+    end)
+    return value
+end
+
+local function readGps(gps, altitude)
+    if type(gps) ~= "table" or type(gps.latitude) ~= "number" or type(gps.longitude) ~= "number" then return nil end
+    return {
+        latitude = gps.latitude,
+        longitude = gps.longitude,
+        elevation = type(altitude) == "number" and altitude or nil,
+    }
+end
+
+local function photoGps(photo)
+    return readGps(photo:getRawMetadata("gps"), photo:getRawMetadata("gpsAltitude"))
+end
+
+local function sameGps(a, b)
+    return a and b and math.abs(a.latitude - b.latitude) < 0.00001
+        and math.abs(a.longitude - b.longitude) < 0.00001
+        and (b.elevation == nil or (a.elevation ~= nil and math.abs(a.elevation - b.elevation) < 0.1))
+end
+
+function geotagger.run(action)
+    LrTasks.startAsyncTask(function()
+        local ok, detail = LrTasks.pcall(action)
+        if not ok then LrDialogs.message("Geotagger", tostring(detail), "warning") end
+    end)
+end
+
+function geotagger.configure()
+    local port = prompt("Geotagger connection", "Geotagger's local port", tostring(prefs.port or defaultPort), "Save")
+    if port then prefs.port = validatePort(port) end
+end
+
+function geotagger.sendSelection()
+    local catalog = LrApplication.activeCatalog()
+    if not catalog:getTargetPhoto() then
+        LrDialogs.message("Geotagger", "Select the photos to geotag in the Library.", "info")
+        return
+    end
+    local selected = catalog:getTargetPhotos()
+    local metadata = catalog:batchGetRawMetadata(selected, { "path", "uuid", "gps", "gpsAltitude" })
+    local photos = {}
+    local skipped = 0
+    for _, photo in ipairs(selected) do
+        local item = metadata[photo]
+        local extension = item and item.path and item.path:match("%.([^%.\\/]+)$")
+        extension = extension and extension:lower()
+        if item and item.uuid and (extension == "dng" or extension == "arw") then
+            photos[#photos + 1] = {
+                path = item.path,
+                uuid = item.uuid,
+                gps = readGps(item.gps, item.gpsAltitude) or json.null,
+            }
+        else
+            skipped = skipped + 1
+        end
+    end
+    if #photos == 0 then
+        LrDialogs.message("Geotagger", "Select at least one DNG or ARW photo.", "info")
+        return
+    end
+    if skipped > 0 then
+        local choice = LrDialogs.confirm("Open Geotagger",
+            "Send " .. #photos .. " DNG or ARW photos. " .. skipped .. " unsupported items will be skipped.",
+            "Open Geotagger", "Cancel")
+        if choice ~= "ok" then return end
+    end
+    local port = prefs.port or defaultPort
+    local response = request(port, "/selections", { catalog = catalog:getPath(), photos = photos })
+    LrHttp.openUrlInBrowser(baseUrl(port) .. "/#lightroom-selection=" .. response.code)
+end
+
+local function result(entry, status, message, gps)
+    return { id = entry.id, status = status, message = message, gps = gps }
+end
+
+local function prepare(catalog, entries)
+    local writes = {}
+    local results = {}
+    for _, entry in ipairs(entries) do
+        local photo
+        if entry.uuid then
+            photo = catalog:findPhotoByUuid(entry.uuid)
+        else
+            photo = catalog:findPhotoByPath(entry.path)
+        end
+        if not photo then
+            results[#results + 1] = result(entry, "skipped", "Photo not found in this Lightroom catalog")
+        else
+            local gps = photoGps(photo)
+            if sameGps(gps, entry.position) then
+                results[#results + 1] = result(entry, "skipped", "Catalog coordinates already match", gps)
+            elseif gps and not entry.replaceExisting then
+                results[#results + 1] = result(entry, "skipped", "Keeping existing Lightroom GPS", gps)
+            else
+                writes[#writes + 1] = { entry = entry, photo = photo }
+            end
+        end
+    end
+    return writes, results
+end
+
+local function unchangedCatalog(path)
+    if LrApplication.activeCatalog():getPath() ~= path then
+        error("Open the catalog that supplied these photos before applying the batch.", 0)
+    end
+end
+
+local function apply(catalog, writes, results)
+    if #writes == 0 then return end
+    local ok, status = LrTasks.pcall(function()
+        return catalog:withWriteAccessDo("Apply Geotagger GPS", function()
+            for _, item in ipairs(writes) do
+                local position = item.entry.position
+                item.photo:setRawMetadata("gps", { latitude = position.latitude, longitude = position.longitude })
+                if position.elevation ~= nil then
+                    item.photo:setRawMetadata("gpsAltitude", position.elevation)
+                end
+            end
+        end, { timeout = 15 })
+    end)
+    for _, item in ipairs(writes) do
+        if not ok or status ~= "executed" then
+            local message = ok and "Lightroom catalog was busy. Prepare the batch again." or tostring(status)
+            results[#results + 1] = result(item.entry, "failed", message)
+        else
+            local checked, gps = LrTasks.pcall(photoGps, item.photo)
+            if checked and sameGps(gps, item.entry.position) then
+                results[#results + 1] = result(item.entry, "written", "GPS verified in Lightroom catalog", gps)
+            else
+                results[#results + 1] = result(item.entry, "failed", "Could not verify GPS in Lightroom after the write")
+            end
+        end
+    end
+end
+
+function geotagger.applyBatch(port, code)
+    if type(code) ~= "string" or #code ~= 36 or not code:match("^[%x%-]+$") then
+        error("Paste the batch code shown in Geotagger.", 0)
+    end
+    local route = "/batches/" .. code
+    local plan = request(port, route .. "/plan")
+    local catalog = LrApplication.activeCatalog()
+    local path = catalog:getPath()
+    if plan.catalog and path ~= plan.catalog then
+        error("Open " .. LrPathUtils.leafName(plan.catalog) .. " before applying the batch.", 0)
+    end
+    local writes, results = prepare(catalog, plan.entries)
+    if #writes > 0 then
+        local choice = LrDialogs.confirm("Apply Geotagger GPS",
+            "Catalog: " .. LrPathUtils.leafName(path) .. "\n" ..
+            #writes .. " to update · " .. #results .. " to skip", "Apply GPS", "Cancel")
+        if choice ~= "ok" then return end
+    end
+    unchangedCatalog(path)
+
+    local approved = {}
+    for _, item in ipairs(writes) do approved[#approved + 1] = item.entry end
+    local latestWrites, newlySkipped = prepare(catalog, approved)
+    for _, skipped in ipairs(newlySkipped) do results[#results + 1] = skipped end
+    unchangedCatalog(path)
+    request(port, route .. "/claim", { catalog = path })
+    if LrApplication.activeCatalog():getPath() == path then
+        apply(catalog, latestWrites, results)
+    else
+        for _, item in ipairs(latestWrites) do
+            results[#results + 1] = result(item.entry, "failed", "Lightroom changed catalogs before the write")
+        end
+    end
+
+    local payload = { catalog = path, results = results }
+    local reported = LrTasks.pcall(request, port, route .. "/finish", payload)
+    if not reported then reported = LrTasks.pcall(request, port, route .. "/finish", payload) end
+    local counts = { written = 0, skipped = 0, failed = 0 }
+    for _, item in ipairs(results) do counts[item.status] = counts[item.status] + 1 end
+    local summary = counts.written .. " updated · " .. counts.skipped .. " skipped · " .. counts.failed .. " failed"
+    if not reported then
+        summary = summary .. "\n\nGeotagger did not receive these results. Check the Lightroom catalog before applying again."
+    end
+    LrDialogs.message("Geotagger", summary, (not reported or counts.failed > 0) and "warning" or "info")
+end
+
+function geotagger.promptForBatch()
+    local code = prompt("Apply Geotagger batch", "Batch code from Geotagger", "", "Review")
+    if code then geotagger.applyBatch(prefs.port or defaultPort, code:match("^%s*(.-)%s*$")) end
+end
+
+return geotagger

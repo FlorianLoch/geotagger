@@ -1,5 +1,5 @@
 import { Elysia, t, type Static } from "elysia";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import {
   indexTracks, matchCaptures, matchLabel, resolveCaptures,
   type Alignment, type Match, type Track,
@@ -8,6 +8,7 @@ import { messageOf, type WriteJob, type WriteResult } from "../shared/results";
 import { resolveElevation } from "./elevation";
 import { browse, inspectFiles, scanPhotoFolders } from "./files";
 import { parseTrack } from "./gpx";
+import { batchProgress, catalogBatch, discardCatalogBatch, finishCatalogBatch, loadSelection, prepareCatalogBatch, registerSelection } from "./lightroom";
 import { inspectPhoto, preview, writePosition, type LocalPhoto } from "./metadata";
 import { SrtmLookup } from "./srtm";
 
@@ -73,6 +74,10 @@ const manualPosition = t.Object({
   longitude: t.Number({ minimum: -180, maximum: 180 }),
 });
 
+const catalogPosition = t.Object({
+  ...manualPosition.properties,
+  elevation: t.Optional(t.Number()),
+});
 const writeSelection = t.Object({
   photos: t.Array(t.String()),
   tracks: t.Array(t.String()),
@@ -80,9 +85,11 @@ const writeSelection = t.Object({
   manual: t.Optional(t.Record(t.String(), manualPosition)),
   excluded: t.Optional(t.Array(t.String())),
 });
+const catalogRequest = t.Object({ catalog: t.String({ minLength: 1 }) });
 
-function planMatches(body: Static<typeof writeSelection>) {
-  const selectedPhotos = resolveSelection(photos, body.photos).map((local) => local.photo);
+function planMatches(body: Static<typeof writeSelection>, locals: LocalPhoto[], forCatalog: boolean) {
+  const selectedPhotos = locals.map(({ photo, lightroom }) =>
+    forCatalog && !lightroom ? { ...photo, gps: null } : photo);
   const alignment = {
     ...body.alignment,
     interpolateGaps: body.alignment.interpolateGaps ?? false,
@@ -96,12 +103,14 @@ function planMatches(body: Static<typeof writeSelection>) {
 
 const dist = join(import.meta.dir, "../../dist");
 const app = new Elysia()
-  .onRequest(({ request, status }) => {
-    const host = request.headers.get("host") || new URL(request.url).host;
+  .onRequest(({ request, set, status }) => {
+    const url = new URL(request.url);
+    const host = request.headers.get("host") || url.host;
     const origin = request.headers.get("origin");
     if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host) || (origin && origin !== "http://" + host)) {
       return status(403, "Open Geotagger on this computer using its local address");
     }
+    if (url.pathname.startsWith("/api/lightroom/")) set.headers["Cache-Control"] = "no-store";
   })
   .onError(({ error, code, status }) => {
     if (code === "NOT_FOUND") return status(404, { message: "Not found" });
@@ -136,9 +145,73 @@ const app = new Elysia()
       });
     })
 
+    .post("/lightroom/selections", ({ body }) => ({
+      code: registerSelection(body.catalog, body.photos),
+    }), { body: t.Object({
+      ...catalogRequest.properties,
+      photos: t.Array(t.Object({
+        path: t.String({ minLength: 1 }),
+        uuid: t.String({ minLength: 1 }),
+        gps: t.Union([catalogPosition, t.Null()]),
+      }), { minItems: 1 }),
+    }) })
+    .post("/lightroom/selections/:code/open", ({ params, status }) =>
+      loadSelection(params.code, photos) ?? status(404, { message: "Lightroom selection expired. Send it again from Lightroom." }))
+    .post("/lightroom/batches", ({ body }) => {
+      const locals = resolveSelection(photos, body.photos);
+      const { alignment, matches } = planMatches(body, locals, true);
+      return batchProgress(prepareCatalogBatch(matches, locals, alignment));
+    }, { body: writeSelection })
+    .get("/lightroom/batches/:id", ({ params, status }) => {
+      const batch = catalogBatch(params.id);
+      if (!batch) return status(404, { message: "Lightroom batch expired. Check Lightroom before preparing another batch." });
+      return batchProgress(batch);
+    })
+    .post("/lightroom/batches/:id/discard", ({ params, status }) =>
+      discardCatalogBatch(params.id) ? { ok: true } :
+        status(409, { message: "This batch has expired or is already being applied." }))
+    .get("/lightroom/batches/:id/plan", ({ params, status }) => {
+      const batch = catalogBatch(params.id);
+      if (!batch) return status(404, { message: "Lightroom batch expired. Prepare it again in Geotagger." });
+      if (batch.phase !== "ready") return status(409, { message: "This batch is unavailable or has already been claimed." });
+      return { catalog: batch.catalog ?? null, entries: batch.entries };
+    })
+    .post("/lightroom/batches/:id/claim", ({ params, body, status }) => {
+      const batch = catalogBatch(params.id);
+      if (!batch) return status(404, { message: "Lightroom batch expired. Prepare it again in Geotagger." });
+      if (batch.phase !== "ready") return status(409, { message: "This batch is unavailable or has already been claimed." });
+      if (!isAbsolute(body.catalog) || (batch.catalog && batch.catalog !== body.catalog)) {
+        return status(409, { message: "Open the catalog that supplied these photos before applying the batch." });
+      }
+      batch.catalog = body.catalog;
+      batch.phase = "applying";
+      batch.expires = Date.now() + 30 * 60_000;
+      return { ok: true };
+    }, { body: catalogRequest })
+    .post("/lightroom/batches/:id/finish", ({ params, body, status }) => {
+      const batch = catalogBatch(params.id);
+      if (!batch) return status(404, { message: "Lightroom batch expired. Check Lightroom for its result." });
+      if (batch.catalog !== body.catalog || (batch.phase !== "applying" && batch.phase !== "done")) {
+        return status(409, { message: "The active catalog does not have this batch." });
+      }
+      finishCatalogBatch(batch, body.results, photos);
+      return { ok: true };
+    }, { body: t.Object({
+      ...catalogRequest.properties,
+      results: t.Array(t.Object({
+        id: t.String(),
+        status: t.Union([t.Literal("written"), t.Literal("skipped"), t.Literal("failed")]),
+        message: t.String(),
+        gps: t.Optional(catalogPosition),
+      })),
+    }) })
     .post("/write", ({ body, status }) => {
       if (job && !job.done) return status(409, { message: "A batch is already writing" });
-      const { alignment, matches } = planMatches(body);
+      const locals = resolveSelection(photos, body.photos);
+      if (locals.some((local) => local.lightroom)) {
+        return status(409, { message: "Apply this selection in Lightroom, or select the files in Geotagger to write them directly." });
+      }
+      const { alignment, matches } = planMatches(body, locals, false);
       const current: WriteJob = { id: crypto.randomUUID(), total: matches.length, done: false, results: [] };
       job = current;
       void runWrite(current, matches, alignment, body.removeBackups ?? false);
@@ -162,6 +235,7 @@ const app = new Elysia()
   });
 
 export type App = typeof app;
+export { app };
 
 if (import.meta.main) {
   const port = Number(process.env.GEOTAGGER_PORT ?? 4179);

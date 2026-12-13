@@ -10,7 +10,7 @@ export function accepts(path: string, kind: FileKind) {
   return kind === "photos" ? extension === ".dng" || extension === ".arw" : extension === ".gpx";
 }
 
-async function filePath(path: string, kind: FileKind) {
+export async function filePath(path: string, kind: FileKind) {
   if (!isAbsolute(path) || !accepts(path, kind)) throw new Error("Unsupported file");
   const resolved = await realpath(path);
   if (!accepts(resolved, kind) || !(await stat(resolved)).isFile()) throw new Error("Unsupported file");

@@ -24,6 +24,7 @@ export interface LocalPhoto {
   version: Version;
   sidecar: string | null;
   sidecarVersion: Version | null;
+  lightroom?: { catalog: string; uuid: string };
 }
 
 type RawTags = Record<string, unknown>;
