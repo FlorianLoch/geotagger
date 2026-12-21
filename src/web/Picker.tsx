@@ -5,7 +5,7 @@ import { dismissDialog } from "./dialog"
 import { LoadingOverlay } from "./LoadingOverlay"
 
 type BrowseData = NonNullable<Awaited<ReturnType<typeof api.browse.get>>["data"]>
-type EntryKind = BrowseData["entries"][number]["kind"]
+type BrowseEntry = BrowseData["entries"][number]
 
 export interface PickerChoice {
   paths: string[]
@@ -60,10 +60,11 @@ function FolderConfirmation(props: { count: number; onBack: () => void; onScan: 
 export function Picker(props: PickerProps) {
   let dialog!: HTMLDialogElement
   let request = 0
+  let anchor: string | undefined
   const [folder, setFolder] = createSignal<BrowseData>()
   const [address, setAddress] = createSignal(props.initialFolder ?? "")
   const [query, setQuery] = createSignal("")
-  const [selected, setSelected] = createSignal(new Map<string, EntryKind>())
+  const [selected, setSelected] = createSignal(new Map<string, BrowseEntry["kind"]>())
   const [confirmation, setConfirmation] = createSignal<PickerChoice>()
   const [pending, setPending] = createSignal(true)
   const [error, setError] = createSignal("")
@@ -105,6 +106,7 @@ export function Picker(props: PickerProps) {
         await api.browse.get({ query: { path: path || undefined, kind: props.kind } })
       )
       if (current !== request) return
+      anchor = undefined
       setFolder(result)
       setAddress(result.path)
       setQuery("")
@@ -122,13 +124,25 @@ export function Picker(props: PickerProps) {
 
   const close = (after = props.onClose) => void dismissDialog(dialog, after)
 
-  function toggle(path: string, kind: EntryKind) {
+  function toggle(entry: BrowseEntry, checked: boolean, range: boolean) {
+    const items = props.kind === "photos" ? entries() : files()
+    const from = range ? items.findIndex(({ path }) => path === anchor) : -1
+    const to = items.indexOf(entry)
+    const selection = from < 0 ? [entry] : items.slice(Math.min(from, to), Math.max(from, to) + 1)
+    if (from < 0) anchor = entry.path
     setSelected((previous) => {
       const next = new Map(previous)
-      if (next.has(path)) next.delete(path)
-      else next.set(path, kind)
+      for (const { path, kind } of selection) {
+        if (checked) next.set(path, kind)
+        else next.delete(path)
+      }
       return next
     })
+  }
+
+  function clearSelection() {
+    anchor = undefined
+    setSelected(new Map())
   }
 
   function submit(choice: PickerChoice) {
@@ -247,12 +261,18 @@ export function Picker(props: PickerProps) {
               <Show
                 when={entry.kind === "folder"}
                 fallback={
-                  <label class="picker-row file-row">
-                    <input
-                      type="checkbox"
-                      checked={selected().has(entry.path)}
-                      onChange={() => toggle(entry.path, "file")}
-                    />
+                  <label
+                    class="picker-row file-row"
+                    onClick={(event) => {
+                      if (event.target instanceof HTMLInputElement) {
+                        toggle(entry, event.target.checked, event.shiftKey)
+                      } else if (event.shiftKey) {
+                        event.preventDefault()
+                        toggle(entry, !selected().has(entry.path), true)
+                      }
+                    }}
+                  >
+                    <input type="checkbox" checked={selected().has(entry.path)} />
                     <span>{entry.name}</span>
                   </label>
                 }
@@ -263,7 +283,9 @@ export function Picker(props: PickerProps) {
                       type="checkbox"
                       aria-label={`Select folder ${entry.name}`}
                       checked={selected().has(entry.path)}
-                      onChange={() => toggle(entry.path, "folder")}
+                      onClick={(event) =>
+                        toggle(entry, event.currentTarget.checked, event.shiftKey)
+                      }
                     />
                   </Show>
                   <button
@@ -290,7 +312,7 @@ export function Picker(props: PickerProps) {
           type="button"
           class="text-button"
           disabled={!selected().size}
-          onClick={() => setSelected(new Map())}
+          onClick={clearSelection}
         >
           Clear
         </button>

@@ -55,6 +55,39 @@ async function expectPreview(page: Page, filename: string) {
   await expect(preview).toBeHidden()
 }
 
+test("Shift-click selects a range of visible files in the picker", async ({ page, files }) => {
+  await page.goto("/")
+  await page.getByRole("button", { name: "Browse photos" }).click()
+  const picker = page.getByRole("dialog", { name: "Select photos" })
+  await visitFolder(picker, files.photos)
+  const bridge = picker.getByRole("checkbox", { name: "Bridge.dng" })
+  const canal = picker.getByRole("checkbox", { name: "Canal.ARW" })
+  const hill = picker.getByRole("checkbox", { name: "Hill.dng" })
+  const pier = picker.getByRole("checkbox", { name: "Pier.dng" })
+
+  await hill.check()
+  await picker.getByText("Bridge.dng", { exact: true }).click({ modifiers: ["Shift"] })
+  await expect(canal).toBeChecked()
+  await expect(pier).not.toBeChecked()
+  await expect(picker.getByText("3 selected", { exact: true })).toBeVisible()
+  await bridge.click({ modifiers: ["Shift"] })
+  await expect(picker.getByRole("button", { name: "Use all files" })).toBeEnabled()
+
+  await hill.check()
+  await picker.getByRole("button", { name: "Clear", exact: true }).click()
+  await bridge.click({ modifiers: ["Shift"] })
+  await expect(picker.getByText("1 selected", { exact: true })).toBeVisible()
+  await picker.getByRole("searchbox", { name: "Filter this folder" }).fill("dng")
+  await hill.click({ modifiers: ["Shift"] })
+  await picker.getByRole("searchbox", { name: "Filter this folder" }).clear()
+  await expect(canal).not.toBeChecked()
+  await expect(picker.getByText("2 selected", { exact: true })).toBeVisible()
+  await picker.getByRole("button", { name: "Use selection" }).click()
+  await expect(page.locator(".photo-list").getByRole("listitem")).toHaveCount(2)
+  await expect(page.getByRole("button", { name: "Preview Bridge.dng" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Preview Hill.dng" })).toBeVisible()
+})
+
 test("filters leaf folders and confirms a recursive folder selection", async ({ page, files }) => {
   const album = join(files.root, "album")
   const day = join(album, "Day 1")
