@@ -151,6 +151,40 @@ test("filters leaf folders and confirms a recursive folder selection", async ({ 
   await expect(page.getByRole("button", { name: "Preview Pier.dng" })).toBeVisible()
 })
 
+test("asks before opening alignment without GPX tracks", async ({ page, files }) => {
+  await page.goto("/")
+  await chooseFiles(page, "photos", files.photos)
+  const steps = page.getByRole("navigation", { name: "Steps" })
+  const alignment = steps.getByRole("button", { name: "Alignment" })
+  const confirmation = page.getByRole("dialog", { name: "Continue without GPX tracks?" })
+  const chooseTracks = confirmation.getByRole("button", { name: "Choose GPX tracks" })
+  const continueToAlignment = page.getByRole("button", { name: "Continue to alignment" })
+  const alignCameraTime = page.getByRole("heading", { name: "Align camera time" })
+
+  await alignment.click()
+  await expect(confirmation).toBeVisible()
+  await expect(chooseTracks).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(steps.getByRole("button", { name: "Photos" })).toHaveAttribute(
+    "aria-current",
+    "step"
+  )
+
+  await page.getByRole("button", { name: "Continue to tracks" }).click()
+  await continueToAlignment.click()
+  await confirmation.getByRole("button", { name: "Continue without GPX" }).click()
+  await expect(alignCameraTime).toBeVisible()
+
+  await page.getByRole("button", { name: "Back", exact: true }).click()
+  await continueToAlignment.click()
+  await chooseTracks.click()
+  const picker = page.getByRole("dialog", { name: "Select GPX tracks" })
+  await visitFolder(picker, files.tracks)
+  await picker.getByRole("button", { name: "Use all files" }).click()
+  await continueToAlignment.click()
+  await expect(alignCameraTime).toBeVisible()
+})
+
 test("recalculates alignment and filters unmatched photos by reason", async ({ page, files }) => {
   await page.goto("/")
   await goToAlignment(page, files.photos, files.tracks)

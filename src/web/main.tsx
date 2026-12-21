@@ -14,6 +14,7 @@ import type { FileSelection, WriteJob } from "../shared/results"
 import type { FileKind } from "../server/files"
 import type { batchProgress } from "../server/lightroom"
 import { api, failure, responseData } from "./api"
+import { dismissDialog } from "./dialog"
 import { LoadingOverlay } from "./LoadingOverlay"
 import { PhotoMap } from "./PhotoMap"
 import { Picker, type PickerChoice } from "./Picker"
@@ -27,10 +28,57 @@ type CatalogBatch = ReturnType<typeof batchProgress>
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const steps = ["Photos", "GPX tracks", "Alignment", "Write GPS"]
 
+function TrackConfirmation(props: {
+  onClose: () => void
+  onBrowse: () => void
+  onContinue: () => void
+}) {
+  let dialog!: HTMLDialogElement
+  const close = (after = props.onClose) => void dismissDialog(dialog, after)
+  onSettled(() => {
+    dialog.showModal()
+  })
+
+  return (
+    <dialog
+      class="app-dialog track-confirmation"
+      ref={dialog}
+      aria-labelledby="track-confirmation-title"
+      aria-describedby="track-confirmation-description"
+      onCancel={(event) => {
+        event.preventDefault()
+        close()
+      }}
+    >
+      <header class="dialog-heading">
+        <h2 id="track-confirmation-title">Continue without GPX tracks?</h2>
+      </header>
+      <p class="track-confirmation-description" id="track-confirmation-description">
+        Choose at least one GPX track to match photos by capture time. If you skip this step, you
+        can place photos manually on the map.
+      </p>
+      <footer class="picker-footer flex-wrap">
+        <button type="button" class="small-button" onClick={() => close(props.onContinue)}>
+          Continue without GPX
+        </button>
+        <button
+          type="button"
+          class="primary-button"
+          autofocus
+          onClick={() => close(props.onBrowse)}
+        >
+          Choose GPX tracks
+        </button>
+      </footer>
+    </dialog>
+  )
+}
+
 function AppView() {
   const theme = createTheme()
   const [step, setStep] = createSignal(0)
   const [picker, setPicker] = createSignal<FileKind | null>(null)
+  const [confirmWithoutTracks, setConfirmWithoutTracks] = createSignal(false)
   const [photoSelection, setPhotos] = createSignal<FileSelection<Photo>>({
     items: [],
     failures: [],
@@ -117,8 +165,12 @@ function AppView() {
     })
   }
 
-  function go(target: number) {
+  function go(target: number, confirmed = false) {
     if (canGo(target) && !working()) {
+      if (target === 2 && step() < 2 && !tracks().length && !confirmed) {
+        setConfirmWithoutTracks(true)
+        return
+      }
       setStep(target)
       if (target !== 2) setPlacementPhotos([])
       setError("")
@@ -526,6 +578,20 @@ function AppView() {
         />
       </div>
 
+      <Show when={confirmWithoutTracks()}>
+        <TrackConfirmation
+          onClose={() => setConfirmWithoutTracks(false)}
+          onBrowse={() => {
+            setConfirmWithoutTracks(false)
+            go(1)
+            setPicker("tracks")
+          }}
+          onContinue={() => {
+            setConfirmWithoutTracks(false)
+            go(2, true)
+          }}
+        />
+      </Show>
       <Show when={picker()} keyed>
         {(kind) => (
           <Picker

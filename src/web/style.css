@@ -686,10 +686,12 @@ input[type="range"] {
 .picker {
   @apply w-[min(640px,92vw)];
 }
-.folder-confirmation {
+.folder-confirmation,
+.track-confirmation {
   @apply w-[min(440px,92vw)];
 }
-.folder-confirmation-description {
+.folder-confirmation-description,
+.track-confirmation-description {
   @apply px-5 pt-4 pb-1 text-sm leading-relaxed text-subtle;
 }
 .photo-dialog {
