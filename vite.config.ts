@@ -12,7 +12,7 @@ export default defineConfig({
       name: "geotagger-loopback",
       configResolved(config) {
         if (config.server.host !== loopback || config.preview.host !== loopback) {
-          throw new Error(`Geotagger must listen on ${loopback}`)
+          throw new Error(`GPS Recorder - Image Tagger must listen on ${loopback}`)
         }
       },
     },

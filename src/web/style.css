@@ -14,20 +14,21 @@
 @theme static {
   --color-paper: #f5f7f3;
   --color-ink: #172f30;
-  --color-accent: #08676a;
+  --color-petrol: #1985a1;
+  --color-accent: #146a81;
   --color-subtle: #586867;
   --color-line: #dbe3dd;
   --color-surface: #ffffff;
   --color-on-accent: #ffffff;
-  --color-accent-hover: #074f52;
-  --color-tint: #e8f3ef;
-  --color-tint-hover: #edf6f1;
-  --color-tint-line: #aac9c0;
+  --color-accent-hover: #105568;
+  --color-tint: #e6f3f6;
+  --color-tint-hover: #eef6f8;
+  --color-tint-line: #a9cad3;
   --color-warning: #fff3e9;
   --color-warning-ink: #834326;
   --color-warning-line: #aa553c;
   --color-map-ground: #e9eeea;
-  --color-track: #087c80;
+  --color-track: var(--color-petrol);
   --color-proposed: #c64c26;
   --color-existing: #64748b;
   --color-meter: #dbe5e1;
@@ -44,20 +45,19 @@
     color-scheme: dark;
     --color-paper: #101b1e;
     --color-ink: #e6efed;
-    --color-accent: #8ed3c9;
+    --color-accent: #8ccfdf;
     --color-subtle: #aabab9;
     --color-line: #35494c;
     --color-surface: #19282b;
-    --color-on-accent: #112829;
-    --color-accent-hover: #a9e3da;
-    --color-tint: #233b3d;
-    --color-tint-hover: #294447;
-    --color-tint-line: #527976;
+    --color-on-accent: #11282e;
+    --color-accent-hover: #a8dce8;
+    --color-tint: #233a42;
+    --color-tint-hover: #29434d;
+    --color-tint-line: #527785;
     --color-warning: #392c27;
     --color-warning-ink: #f3bb98;
     --color-warning-line: #e3a281;
     --color-map-ground: #182629;
-    --color-track: #65d2c9;
     --color-proposed: #fc9875;
     --color-existing: #9eb2d2;
     --color-meter: #344b4d;
@@ -102,17 +102,17 @@ input[type="checkbox"] {
   @apply flex items-center gap-3;
 }
 .brand-icon {
-  @apply grid size-11 shrink-0 place-items-center rounded-[14px] bg-accent;
-  box-shadow: inset 0 0 0 1px #073f43;
+  @apply grid size-11 shrink-0 place-items-center rounded-[14px] bg-petrol;
+  box-shadow: inset 0 0 0 1px #105568;
 }
 .brand-icon i {
-  @apply relative block size-[19px] rounded-full border-[2px] border-on-accent;
+  @apply relative block size-[19px] rounded-full border-[2px] border-white;
   border-bottom-right-radius: 2px;
   transform: translateY(-2px) rotate(45deg);
 }
 .brand-icon i::after {
   content: "";
-  @apply absolute top-[4px] left-[4px] size-[7px] rounded-full bg-on-accent;
+  @apply absolute top-[4px] left-[4px] size-[7px] rounded-full bg-white;
 }
 .brand h1 {
   @apply text-[23px] leading-tight font-bold tracking-tight;
@@ -863,6 +863,9 @@ input[type="range"] {
 @media (max-width: 480px) {
   .app-header {
     @apply gap-2;
+  }
+  .brand h1 {
+    @apply text-lg leading-tight;
   }
   .theme-option {
     @apply size-8 px-0;

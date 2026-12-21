@@ -4,7 +4,7 @@ export function appServer(port: number) {
   const externalURL = process.env.PLAYWRIGHT_BASE_URL
   const baseURL = externalURL ?? "http://" + host + ":" + port
   const server = {
-    name: "Geotagger",
+    name: "GPS Recorder - Image Tagger",
     command: "bun run build && bun run start --no-open",
     env: { GEOTAGGER_PORT: String(port) },
     url: baseURL,

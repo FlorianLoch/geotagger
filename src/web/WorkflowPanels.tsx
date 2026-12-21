@@ -712,7 +712,7 @@ export function WriteStep(props: {
           </div>
         </div>
         <p class="step-help">
-          You can also paste this code into Library → Plug-in Extras → Apply Geotagger batch.
+          You can also paste this code into Library → Plug-in Extras → Apply Image Tagger batch.
         </p>
         <button type="button" class="small-button" onClick={() => props.onDiscard()}>
           Discard batch

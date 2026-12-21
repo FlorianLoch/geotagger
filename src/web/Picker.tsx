@@ -41,7 +41,7 @@ function FolderConfirmation(props: { count: number; onBack: () => void; onScan: 
         <h2 id="folder-confirmation-title">Scan selected folders?</h2>
       </header>
       <p class="folder-confirmation-description" id="folder-confirmation-description">
-        Geotagger will look for supported photos in{" "}
+        Image Tagger will look for supported photos in{" "}
         {props.count === 1 ? "the selected folder" : `all ${props.count} selected folders`},
         including subfolders.
       </p>

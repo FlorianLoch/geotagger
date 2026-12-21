@@ -298,7 +298,7 @@ function AppView() {
             failures++
             if (failures === 3) {
               setError(
-                "Geotagger lost its connection. Check Lightroom before preparing another batch."
+                "Image Tagger lost its connection. Check Lightroom before preparing another batch."
               )
               setBatch(undefined)
               return
@@ -396,7 +396,7 @@ function AppView() {
           <span class="brand-icon" aria-hidden="true">
             <i />
           </span>
-          <h1>Geotagger</h1>
+          <h1>GPS Recorder - Image Tagger</h1>
         </div>
         <div class="header-tools">
           <div class="header-counts" aria-label="Current selection">

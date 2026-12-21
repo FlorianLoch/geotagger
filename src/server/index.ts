@@ -183,7 +183,10 @@ const app = new Elysia()
       !/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host) ||
       (origin && origin !== "http://" + host)
     ) {
-      return status(403, "Open Geotagger on this computer using its local address")
+      return status(
+        403,
+        "Open GPS Recorder - Image Tagger on this computer using its local address"
+      )
     }
     if (url.pathname.startsWith("/api/lightroom/")) set.headers["Cache-Control"] = "no-store"
   })
@@ -304,7 +307,9 @@ const app = new Elysia()
       .get("/lightroom/batches/:id/plan", ({ params, status }) => {
         const batch = catalogBatch(params.id)
         if (!batch)
-          return status(404, { message: "Lightroom batch expired. Prepare it again in Geotagger." })
+          return status(404, {
+            message: "Lightroom batch expired. Prepare it again in Image Tagger.",
+          })
         if (batch.phase !== "ready")
           return status(409, { message: "This batch is unavailable or has already been claimed." })
         return { catalog: batch.catalog ?? null, entries: batch.entries }
@@ -315,7 +320,7 @@ const app = new Elysia()
           const batch = catalogBatch(params.id)
           if (!batch)
             return status(404, {
-              message: "Lightroom batch expired. Prepare it again in Geotagger.",
+              message: "Lightroom batch expired. Prepare it again in Image Tagger.",
             })
           if (batch.phase !== "ready")
             return status(409, {
@@ -372,7 +377,7 @@ const app = new Elysia()
           if (locals.some((local) => local.lightroom)) {
             return status(409, {
               message:
-                "Apply this selection in Lightroom, or select the files in Geotagger to write them directly.",
+                "Apply this selection in Lightroom, or select the files in Image Tagger to write them directly.",
             })
           }
           const { alignment, matches } = planMatches(body, locals, false)
@@ -418,7 +423,7 @@ if (import.meta.main) {
   const port = Number(process.env.GEOTAGGER_PORT ?? 4179)
   app.listen({ hostname: "127.0.0.1", port })
   const url = `http://127.0.0.1:${app.server?.port}`
-  console.log(`Geotagger is at ${url}`)
+  console.log(`GPS Recorder - Image Tagger is at ${url}`)
 
   if (!Bun.argv.includes("--no-open")) {
     const command =

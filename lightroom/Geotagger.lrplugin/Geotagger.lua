@@ -10,6 +10,7 @@ local LrView = import "LrView"
 local json = require "dkjson"
 
 local geotagger = {}
+local appName = "GPS Recorder - Image Tagger"
 local prefs = LrPrefs.prefsForPlugin()
 local defaultPort = 4179
 local photoExtensions = {
@@ -41,19 +42,19 @@ local function request(port, path, body)
     end
     local status = headers and headers.status
     if not status then
-        error("Start Geotagger in your terminal and check the plug-in connection port.", 0)
+        error("Start Image Tagger in your terminal and check the plug-in connection port.", 0)
     end
     local payload = type(response) == "string" and json.decode(response)
     if status < 200 or status >= 300 then
-        error(type(payload) == "table" and payload.message or "Geotagger returned HTTP " .. status .. ".", 0)
+        error(type(payload) == "table" and payload.message or "Image Tagger returned HTTP " .. status .. ".", 0)
     end
-    if type(payload) ~= "table" then error("Geotagger returned an invalid response.", 0) end
+    if type(payload) ~= "table" then error("Image Tagger returned an invalid response.", 0) end
     return payload
 end
 
 local function prompt(title, caption, initial, action)
     local value
-    LrFunctionContext.callWithContext("Geotagger dialog", function(context)
+    LrFunctionContext.callWithContext("Image Tagger dialog", function(context)
         local properties = LrBinding.makePropertyTable(context)
         properties.value = initial
         local factory = LrView.osFactory()
@@ -94,19 +95,19 @@ end
 function geotagger.run(action)
     LrTasks.startAsyncTask(function()
         local ok, detail = LrTasks.pcall(action)
-        if not ok then LrDialogs.message("Geotagger", tostring(detail), "warning") end
+        if not ok then LrDialogs.message(appName, tostring(detail), "warning") end
     end)
 end
 
 function geotagger.configure()
-    local port = prompt("Geotagger connection", "Geotagger's local port", tostring(prefs.port or defaultPort), "Save")
+    local port = prompt("Image Tagger connection", "Image Tagger's local port", tostring(prefs.port or defaultPort), "Save")
     if port then prefs.port = validatePort(port) end
 end
 
 function geotagger.sendSelection()
     local catalog = LrApplication.activeCatalog()
     if not catalog:getTargetPhoto() then
-        LrDialogs.message("Geotagger", "Select the photos to geotag in the Library.", "info")
+        LrDialogs.message(appName, "Select the photos to geotag in the Library.", "info")
         return
     end
     local selected = catalog:getTargetPhotos()
@@ -128,13 +129,13 @@ function geotagger.sendSelection()
         end
     end
     if #photos == 0 then
-        LrDialogs.message("Geotagger", "Select at least one photo in a supported format.", "info")
+        LrDialogs.message(appName, "Select at least one photo in a supported format.", "info")
         return
     end
     if skipped > 0 then
-        local choice = LrDialogs.confirm("Open Geotagger",
-            skipped .. " of the selected items are unsupported. Open the remaining " .. #photos .. " in Geotagger?",
-            "Open Geotagger", "Cancel")
+        local choice = LrDialogs.confirm("Open Image Tagger",
+            skipped .. " of the selected items are unsupported. Open the remaining " .. #photos .. " in Image Tagger?",
+            "Open Image Tagger", "Cancel")
         if choice ~= "ok" then return end
     end
     local port = prefs.port or defaultPort
@@ -180,9 +181,9 @@ end
 
 local function apply(catalog, writes, results)
     if #writes == 0 then return end
-    LrFunctionContext.callWithContext("Apply Geotagger GPS", function(context)
+    LrFunctionContext.callWithContext("Apply Image Tagger GPS", function(context)
         local progress = LrDialogs.showModalProgressDialog({
-            title = "Apply Geotagger GPS",
+            title = "Apply Image Tagger GPS",
             caption = "Writing GPS to the catalog…",
             cannotCancel = true,
             functionContext = context,
@@ -195,7 +196,7 @@ local function apply(catalog, writes, results)
         advance(0)
 
         local ok, status = LrTasks.pcall(function()
-            return catalog:withWriteAccessDo("Apply Geotagger GPS", function()
+            return catalog:withWriteAccessDo("Apply Image Tagger GPS", function()
                 for index, item in ipairs(writes) do
                     local position = item.entry.position
                     item.photo:setRawMetadata("gps", { latitude = position.latitude, longitude = position.longitude })
@@ -231,7 +232,7 @@ end
 
 function geotagger.applyBatch(port, code)
     if type(code) ~= "string" or #code ~= 36 or not code:match("^[%x%-]+$") then
-        error("Paste the batch code shown in Geotagger.", 0)
+        error("Paste the batch code shown in Image Tagger.", 0)
     end
     local route = "/batches/" .. code
     local plan = request(port, route .. "/plan")
@@ -249,7 +250,7 @@ function geotagger.applyBatch(port, code)
         if skipCount > 0 then
             summary = summary .. "\nLightroom will skip " .. skipCount .. (skipCount == 1 and " photo." or " photos.")
         end
-        local choice = LrDialogs.confirm("Apply Geotagger GPS", summary, "Apply GPS", "Cancel")
+        local choice = LrDialogs.confirm("Apply Image Tagger GPS", summary, "Apply GPS", "Cancel")
         if choice ~= "ok" then return end
     end
     unchangedCatalog(path)
@@ -275,13 +276,13 @@ function geotagger.applyBatch(port, code)
     for _, item in ipairs(results) do counts[item.status] = counts[item.status] + 1 end
     local summary = counts.written .. " updated · " .. counts.skipped .. " skipped · " .. counts.failed .. " failed"
     if not reported then
-        summary = summary .. "\n\nGeotagger did not receive these results. Check the Lightroom catalog before applying again."
+        summary = summary .. "\n\nImage Tagger did not receive these results. Check the Lightroom catalog before applying again."
     end
-    LrDialogs.message("Geotagger", summary, (not reported or counts.failed > 0) and "warning" or "info")
+    LrDialogs.message(appName, summary, (not reported or counts.failed > 0) and "warning" or "info")
 end
 
 function geotagger.promptForBatch()
-    local code = prompt("Apply Geotagger batch", "Batch code from Geotagger", "", "Review")
+    local code = prompt("Apply Image Tagger batch", "Batch code from Image Tagger", "", "Review")
     if code then geotagger.applyBatch(prefs.port or defaultPort, code:match("^%s*(.-)%s*$")) end
 end
 

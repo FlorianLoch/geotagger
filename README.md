@@ -1,6 +1,6 @@
-# Geotagger
+# GPS Recorder - Image Tagger
 
-Geotagger matches photo capture times against local GPX recordings.
+GPS Recorder - Image Tagger matches photo capture times against local GPX recordings.
 It supports DNG, Sony ARW, Nikon NEF, Canon CR2, CR3 and CRW, HEIC, and JPEG (`.jpg` and `.jpeg`).
 The app runs on the computer that holds the files.
 
@@ -11,7 +11,7 @@ bun install
 bun run dev
 ```
 
-The development server opens [Geotagger](http://127.0.0.1:5173) in your browser.
+The development server opens [Image Tagger](http://127.0.0.1:5173) in your browser.
 For a production build, run `bun run build` and `bun run start`.
 Pass `--no-open` to either startup command to open the URL yourself.
 The app and the Vite development server listen on `127.0.0.1` only.
@@ -31,29 +31,29 @@ The app and the Vite development server listen on `127.0.0.1` only.
 3. Review the proposed changes and write GPS.
    Each file gets a write, skip, or failure result.
 
-Geotagger keeps existing GPS by default.
+Image Tagger keeps existing GPS by default.
 DNG, HEIC, and JPEG coordinates are written to embedded EXIF and XMP.
 Sony, Nikon, and Canon RAW coordinates go into a same-name XMP sidecar, with other sidecar metadata preserved.
-Geotagger verifies the staged metadata and retains an adjacent `_original` backup when replacing an image or existing sidecar.
+Image Tagger verifies the staged metadata and retains an adjacent `_original` backup when replacing an image or existing sidecar.
 The write review can remove backups created by that batch after each successful write.
 Lightroom Classic can read the disk metadata on import or through **Metadata → Read Metadata From File** for photos already in its catalog.
 
 ## Lightroom Classic plug-in
 
-1. In Lightroom Classic, open **File → Plug-in Manager → Add** and select [Geotagger.lrplugin](lightroom/Geotagger.lrplugin).
-2. Run `bun run build` and `bun run start --no-open` from the Geotagger folder.
+1. In Lightroom Classic, open **File → Plug-in Manager → Add** and select the [Image Tagger plug-in](lightroom/Geotagger.lrplugin).
+2. Run `bun run build` and `bun run start --no-open` from the project folder.
    The plug-in uses port `4179` by default.
-   If you use `bun run dev --no-open`, set port `5173` under **Library → Plug-in Extras → Geotagger connection**.
+   If you use `bun run dev --no-open`, set port `5173` under **Library → Plug-in Extras → Image Tagger connection…**.
 3. In Lightroom Classic, select the photos and choose **Library → Plug-in Extras → Geotag selected photos**.
-   Geotagger opens in your browser with the selection loaded and reports any originals it cannot access.
+   Image Tagger opens in your browser with the selection loaded and reports any originals it cannot access.
 4. Align the photos, choose **Review writes → Prepare Lightroom batch**, and click **Open in Lightroom**.
    Confirm the updates in Lightroom Classic and follow the progress bar as the plug-in writes and verifies the locations.
-   If the browser link does not reach the plug-in, copy the batch code and paste it into **Library → Plug-in Extras → Apply Geotagger batch**.
+   If the browser link does not reach the plug-in, copy the batch code and paste it into **Library → Plug-in Extras → Apply Image Tagger batch**.
 
-The handoff stays on `127.0.0.1` while Geotagger is running.
+The handoff stays on `127.0.0.1` while Image Tagger is running.
 For a selection from Lightroom, the plug-in verifies the source catalog and finds each photo by its Lightroom ID.
-If you started in Geotagger, choose **Lightroom Classic catalog** in the write review to find the photos by their full paths in the open catalog.
-Lightroom Classic applies the GPS and reports the result back to Geotagger.
+If you started in Image Tagger, choose **Lightroom Classic catalog** in the write review to find the photos by their full paths in the open catalog.
+Lightroom Classic applies the GPS and reports the result back to Image Tagger.
 Lightroom Classic’s own metadata settings determine whether the catalog updates also reach files or sidecars.
 
 The plug-in bundles [dkjson 2.11](https://dkolf.de/dkjson-lua/) under its MIT license.
@@ -89,7 +89,7 @@ bun run test:e2e:install
 bun run test:e2e
 ```
 
-Playwright builds and serves Geotagger on loopback with browser auto-open disabled.
+Playwright builds and serves Image Tagger on loopback with browser auto-open disabled.
 Functional tests use the production API and temporary copies of synthetic DNG, ARW, HEIC, and JPEG files.
 The Lightroom handoff test supplies the catalog response over the local API.
 
