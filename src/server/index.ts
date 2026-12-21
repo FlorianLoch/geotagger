@@ -34,6 +34,7 @@ import { SrtmLookup } from "./srtm"
 
 const photos = new Map<string, LocalPhoto>()
 const tracks = new Map<string, Track>()
+const instanceId = crypto.randomUUID()
 let job: WriteJob | undefined
 
 interface PhotoLoad {
@@ -193,6 +194,14 @@ const app = new Elysia()
   })
   .group("/api", (api) =>
     api
+      .get(
+        "/health",
+        () =>
+          new Response(null, {
+            status: 204,
+            headers: { "Cache-Control": "no-store", "X-Geotagger-Instance": instanceId },
+          })
+      )
       .get("/browse", ({ query }) => browse(query.path, query.kind), {
         query: t.Object({
           path: t.Optional(t.String()),

@@ -14,6 +14,7 @@ import type { FileProgress, FileSelection, WriteJob } from "../shared/results"
 import type { FileKind } from "../server/files"
 import type { batchProgress } from "../server/lightroom"
 import { api, failure, responseData } from "./api"
+import { BackendDialog } from "./BackendDialog"
 import { dismissDialog } from "./dialog"
 import { LoadingOverlay } from "./LoadingOverlay"
 import { PhotoMap } from "./PhotoMap"
@@ -617,6 +618,7 @@ function AppView() {
           />
         )}
       </Show>
+      <BackendDialog />
     </main>
   )
 }

@@ -87,6 +87,9 @@ const write: WriteJob = {
 
 test.beforeEach(async ({ page }) => {
   await stubBasemap(page)
+  await page.route("**/api/health", (route) =>
+    route.fulfill({ status: 204, headers: { "X-Geotagger-Instance": "visual-test" } })
+  )
   await page.route(/\/api\/browse(?:\?|$)/, async (route) => {
     const query = new URL(route.request().url()).searchParams
     const tracks = query.get("kind") === "tracks"

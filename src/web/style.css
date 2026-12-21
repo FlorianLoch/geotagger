@@ -687,8 +687,15 @@ input[type="range"] {
   @apply w-[min(640px,92vw)];
 }
 .folder-confirmation,
-.track-confirmation {
+.track-confirmation,
+.backend-dialog {
   @apply w-[min(440px,92vw)];
+}
+.backend-dialog p {
+  @apply overflow-auto px-5 py-4 text-sm leading-relaxed text-subtle;
+}
+.backend-dialog footer {
+  @apply flex shrink-0 justify-end px-5 pb-4;
 }
 .folder-confirmation-description,
 .track-confirmation-description {
@@ -820,6 +827,9 @@ input[type="range"] {
   }
   .app-dialog[open]::backdrop {
     animation: overlay-in 180ms ease-out both;
+  }
+  .backend-dialog[open] {
+    animation-name: overlay-in;
   }
   .app-dialog[open][data-closing] {
     animation: panel-out 140ms ease-in both;
