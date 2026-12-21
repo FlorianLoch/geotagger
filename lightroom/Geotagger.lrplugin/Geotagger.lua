@@ -242,9 +242,14 @@ function geotagger.applyBatch(port, code)
     end
     local writes, results = prepare(catalog, plan.entries)
     if #writes > 0 then
-        local choice = LrDialogs.confirm("Apply Geotagger GPS",
-            "Catalog: " .. LrPathUtils.leafName(path) .. "\n" ..
-            #writes .. " to update · " .. #results .. " to skip", "Apply GPS", "Cancel")
+        local updateCount = #writes
+        local skipCount = #results
+        local summary = "Catalog: " .. LrPathUtils.leafName(path) .. "\n" ..
+            updateCount .. (updateCount == 1 and " photo to update" or " photos to update")
+        if skipCount > 0 then
+            summary = summary .. "\nLightroom will skip " .. skipCount .. (skipCount == 1 and " photo." or " photos.")
+        end
+        local choice = LrDialogs.confirm("Apply Geotagger GPS", summary, "Apply GPS", "Cancel")
         if choice ~= "ok" then return end
     end
     unchangedCatalog(path)
