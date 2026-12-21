@@ -59,6 +59,7 @@ export interface CatalogBatch {
 const selections = new Map<string, IncomingSelection>()
 const batches = new Map<string, CatalogBatch>()
 const minute = 60_000
+const selectionLifetime = 10 * minute
 
 function removeExpired(items: Map<string, { expires: number }>) {
   for (const [id, item] of items) if (item.expires <= Date.now()) items.delete(id)
@@ -73,7 +74,7 @@ export function registerSelection(catalog: string, photos: CatalogPhoto[]) {
   selections.set(code, {
     catalog,
     photos: [...entries.values()],
-    expires: Date.now() + 10 * minute,
+    expires: Date.now() + selectionLifetime,
     progress: { completed: 0, total: entries.size },
   })
   return code
@@ -84,6 +85,7 @@ export function loadSelection(code: string, photos: Map<string, LocalPhoto>) {
   const selection = selections.get(code)
   if (!selection) return
   selection.loaded ??= (async () => {
+    selection.expires = Infinity
     const result: CatalogSelection = {
       catalogName: basename(selection.catalog),
       items: [],
@@ -118,6 +120,7 @@ export function loadSelection(code: string, photos: Map<string, LocalPhoto>) {
       if (row.failure) result.failures.push(row.failure)
       else result.items.push(row.photo)
     }
+    selection.expires = Date.now() + selectionLifetime
     return (selection.result = result)
   })()
   return { progress: selection.progress, selection: selection.result ?? null }

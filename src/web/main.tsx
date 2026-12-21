@@ -228,11 +228,26 @@ function AppView() {
   }
 
   async function readPhotos<T extends FileSelection<Photo>>(
-    poll: () => Promise<{ progress: FileProgress | null; selection: T | null }>
+    poll: () => Promise<{
+      data: { progress: FileProgress | null; selection: T | null } | null
+      error: unknown
+      status: number
+    }>
   ) {
+    let failedPolls = 0
     for (;;) {
-      const { progress, selection } = await poll()
+      const response = await poll().catch((error: unknown) => {
+        if (!(error instanceof TypeError)) throw error
+        return { data: null, error, status: 0 }
+      })
+      if ((response.status === 0 || response.status >= 500) && failedPolls < 3) {
+        failedPolls++
+        await wait(1000)
+        continue
+      }
+      const { progress, selection } = responseData(response)
       if (selection) return selection
+      failedPolls = 0
       setPhotoProgress(progress ?? undefined)
       await wait(300)
     }
@@ -244,9 +259,7 @@ function AppView() {
     void (async () => {
       setLoading("photos")
       try {
-        const selection = await readPhotos(async () =>
-          responseData(await api.lightroom.selections({ code }).open.post())
-        )
+        const selection = await readPhotos(() => api.lightroom.selections({ code }).open.post())
         setPhotos(selection)
         if (selection.items.length) {
           setCatalogName(selection.catalogName)
@@ -335,7 +348,7 @@ function AppView() {
     try {
       if (kind === "photos") {
         const { id } = responseData(await api.photos.post(choice))
-        const photos = await readPhotos(async () => responseData(await api.photos({ id }).get()))
+        const photos = await readPhotos(() => api.photos({ id }).get())
         setPhotos(photos)
         setCatalogName(undefined)
         setDestination("files")

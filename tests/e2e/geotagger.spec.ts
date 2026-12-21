@@ -146,6 +146,7 @@ test("filters leaf folders and confirms a recursive folder selection", async ({ 
       ? route.fulfill({ json: { progress: { completed: 1, total: 2 }, selection: null } })
       : route.continue()
   )
+  await page.route("**/api/photos/*", (route) => route.abort(), { times: 1 })
   await confirmation.getByRole("button", { name: "Scan folders" }).click()
   try {
     await expect(page.getByText("Scanning selected folders…", { exact: true })).toBeVisible()
@@ -164,6 +165,40 @@ test("filters leaf folders and confirms a recursive folder selection", async ({ 
   await expect(selectedPhotos).toHaveCount(2)
   await expect(page.getByRole("button", { name: "Preview Canal.ARW" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Preview Pier.dng" })).toBeVisible()
+})
+
+test("preserves the workspace on reconnect and resets it after a backend restart", async ({
+  page,
+  files,
+}) => {
+  let instance: string | null = "initial"
+  await page.route("**/api/health", (route) =>
+    instance
+      ? route.fulfill({ status: 204, headers: { "X-Geotagger-Instance": instance } })
+      : route.fulfill({ status: 503 })
+  )
+
+  await page.goto("/")
+  await chooseFiles(page, "photos", files.photos)
+  const photo = page.getByRole("button", { name: "Preview Bridge.dng" })
+  await expect(photo).toBeVisible()
+
+  instance = null
+  const outage = page.getByRole("dialog", { name: "Backend unavailable" })
+  await expect(outage).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(outage).toBeVisible()
+
+  instance = "initial"
+  await expect(outage).toBeHidden()
+  await expect(photo).toBeVisible()
+
+  instance = "restarted"
+  const expired = page.getByRole("dialog", { name: "Session ended" })
+  await expect(expired).toBeVisible()
+  await expired.getByRole("button", { name: "Start a new session" }).click()
+  await expect(expired).toBeHidden()
+  await expect(page.getByLabel("Current selection")).toContainText("0 photos")
 })
 
 test("asks before opening alignment without GPX tracks", async ({ page, files }) => {

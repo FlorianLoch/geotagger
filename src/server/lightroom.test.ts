@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Alignment } from "../shared/alignment"
 import { app } from "./index"
-import { prepareCatalogBatch } from "./lightroom"
+import { loadSelection, prepareCatalogBatch, registerSelection } from "./lightroom"
 import type { LocalPhoto } from "./metadata"
 
 const alignment: Alignment = {
@@ -47,6 +47,33 @@ function request(path: string, body?: unknown) {
     )
   )
 }
+
+test("keeps an active Lightroom selection available through its original expiry", async () => {
+  const dateNow = Date.now
+  let now = dateNow()
+  Date.now = () => now
+  try {
+    const photos = new Map<string, LocalPhoto>()
+    const entries = [{ path: "unavailable.dng", uuid: "missing", gps: null }]
+    const code = registerSelection(catalog, entries)
+    const unopened = registerSelection(catalog, entries)
+    expect(loadSelection(code, photos)?.selection).toBeNull()
+
+    now += 10 * 60_000
+    expect(loadSelection(unopened, photos)).toBeUndefined()
+    expect(loadSelection(code, photos)?.selection).toBeNull()
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const loaded = loadSelection(code, photos)
+    expect(loaded?.progress).toEqual({ completed: 1, total: 1 })
+    expect(loaded?.selection?.failures).toHaveLength(1)
+
+    now += 10 * 60_000
+    expect(loadSelection(code, photos)).toBeUndefined()
+  } finally {
+    Date.now = dateNow
+  }
+})
 
 test("a Lightroom batch can be claimed only once in the source catalog", async () => {
   const batch = prepareCatalogBatch(
