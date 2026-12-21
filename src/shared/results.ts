@@ -8,6 +8,11 @@ export interface FileSelection<T> {
   failures: Failure[]
 }
 
+export interface FileProgress {
+  completed: number
+  total: number
+}
+
 export interface WriteResult {
   id: string
   name: string

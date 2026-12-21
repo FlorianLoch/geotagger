@@ -22,16 +22,37 @@ export async function filePath(path: string, kind: FileKind) {
 export async function inspectFiles<T>(
   paths: string[],
   kind: FileKind,
-  inspect: (path: string) => Promise<T>
+  inspect: (path: string) => Promise<T>,
+  onProgress?: (completed: number, total: number) => void
 ): Promise<FileSelection<T>> {
-  const inspections = new Map<string, Promise<T>>()
-  const results = await Promise.all(
+  const inputs = await Promise.all(
     [...new Set(paths)].map(async (input) => {
       try {
-        const path = await filePath(input, kind)
+        return { input, path: await filePath(input, kind) }
+      } catch (error) {
+        return { failure: { path: input, message: messageOf(error) } }
+      }
+    })
+  )
+
+  const distinctPaths = new Set(inputs.flatMap(({ path }) => (path === undefined ? [] : [path])))
+  let completed = inputs.filter(({ failure }) => failure).length
+  const total = completed + distinctPaths.size
+  onProgress?.(completed, total)
+  const inspections = new Map<string, Promise<T>>()
+  const results = await Promise.all(
+    inputs.map(async ({ failure, input, path }) => {
+      if (failure) return { failure }
+      try {
         let item = inspections.get(path)
         if (!item) {
-          item = inspect(path)
+          item = (async () => {
+            try {
+              return await inspect(path)
+            } finally {
+              onProgress?.(++completed, total)
+            }
+          })()
           inspections.set(path, item)
         }
         return { path, item: await item }

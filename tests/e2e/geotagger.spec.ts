@@ -132,6 +132,7 @@ test("filters leaf folders and confirms a recursive folder selection", async ({ 
   const hold = new Promise<void>((resolve) => {
     release = resolve
   })
+  let showProgress = true
   await page.route(
     "**/api/photos",
     async (route) => {
@@ -140,12 +141,26 @@ test("filters leaf folders and confirms a recursive folder selection", async ({ 
     },
     { times: 1 }
   )
+  await page.route("**/api/photos/*", (route) =>
+    showProgress
+      ? route.fulfill({ json: { progress: { completed: 1, total: 2 }, selection: null } })
+      : route.continue()
+  )
   await confirmation.getByRole("button", { name: "Scan folders" }).click()
   try {
-    await expect(page.getByText("Reading photo metadata…", { exact: true })).toBeVisible()
+    await expect(page.getByText("Scanning selected folders…", { exact: true })).toBeVisible()
   } finally {
     release()
   }
+  const progress = page.getByRole("progressbar", { name: "Reading photo metadata…" })
+  try {
+    await expect(progress).toHaveAttribute("aria-valuenow", "1")
+    await expect(progress).toHaveAttribute("aria-valuemax", "2")
+    await expect(page.getByText("1 / 2", { exact: true })).toBeVisible()
+  } finally {
+    showProgress = false
+  }
+  await expect(progress).toBeHidden()
   await expect(selectedPhotos).toHaveCount(2)
   await expect(page.getByRole("button", { name: "Preview Canal.ARW" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Preview Pier.dng" })).toBeVisible()

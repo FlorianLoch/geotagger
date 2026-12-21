@@ -7,9 +7,16 @@ import {
   resolveCaptures,
   type Alignment,
   type Match,
+  type Photo,
   type Track,
 } from "../shared/alignment"
-import { messageOf, type WriteJob, type WriteResult } from "../shared/results"
+import {
+  messageOf,
+  type FileProgress,
+  type FileSelection,
+  type WriteJob,
+  type WriteResult,
+} from "../shared/results"
 import { resolveElevation } from "./elevation"
 import { browse, inspectFiles, scanPhotoFolders } from "./files"
 import { parseTrack } from "./gpx"
@@ -28,6 +35,38 @@ import { SrtmLookup } from "./srtm"
 const photos = new Map<string, LocalPhoto>()
 const tracks = new Map<string, Track>()
 let job: WriteJob | undefined
+
+interface PhotoLoad {
+  progress: FileProgress | null
+  selection: FileSelection<Photo> | null
+  error?: string
+  expires: number
+}
+
+const photoLoads = new Map<string, PhotoLoad>()
+
+async function loadPhotos(load: PhotoLoad, paths: string[], directories: string[]) {
+  try {
+    const folders = await scanPhotoFolders(directories)
+    const selection = await inspectFiles(
+      [...paths, ...folders.items],
+      "photos",
+      async (path) => {
+        const local = await inspectPhoto(path)
+        photos.set(local.photo.id, local)
+        return local.photo
+      },
+      (completed, total) => {
+        load.progress = { completed, total }
+      }
+    )
+    load.selection = { ...selection, failures: [...folders.failures, ...selection.failures] }
+  } catch (error) {
+    load.error = messageOf(error)
+  } finally {
+    load.expires = Date.now() + 10 * 60_000
+  }
+}
 
 function resolveSelection<T>(items: Map<string, T>, ids: string[]) {
   return [...new Set(ids)].map((id) => {
@@ -162,18 +201,14 @@ const app = new Elysia()
       })
       .post(
         "/photos",
-        async ({ body }) => {
-          const folders = await scanPhotoFolders(body.folders ?? [])
-          const selection = await inspectFiles(
-            [...body.paths, ...folders.items],
-            "photos",
-            async (path) => {
-              const local = await inspectPhoto(path)
-              photos.set(local.photo.id, local)
-              return local.photo
-            }
-          )
-          return { items: selection.items, failures: [...folders.failures, ...selection.failures] }
+        ({ body }) => {
+          const now = Date.now()
+          for (const [id, load] of photoLoads) if (load.expires <= now) photoLoads.delete(id)
+          const id = crypto.randomUUID()
+          const load: PhotoLoad = { progress: null, selection: null, expires: Infinity }
+          photoLoads.set(id, load)
+          void loadPhotos(load, body.paths, body.folders ?? [])
+          return { id }
         },
         {
           body: t.Object({
@@ -182,6 +217,14 @@ const app = new Elysia()
           }),
         }
       )
+      .get("/photos/:id", ({ params, set, status }) => {
+        set.headers["Cache-Control"] = "no-store"
+        const load = photoLoads.get(params.id)
+        if (!load || load.expires <= Date.now())
+          return status(404, { message: "Photo selection expired. Select the photos again." })
+        if (load.error !== undefined) return status(400, { message: load.error })
+        return { progress: load.progress, selection: load.selection }
+      })
       .post(
         "/tracks",
         ({ body }) =>

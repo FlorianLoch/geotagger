@@ -33,16 +33,28 @@ test("loads nested photos once when file and folder selections overlap", async (
     expect(scan.failures).toEqual([expect.objectContaining({ path: missing })])
 
     const inspections: string[] = []
-    const photos = await inspectFiles([photo, ...scan.items], "photos", async (path) => {
-      inspections.push(path)
-      return path
-    })
+    const progress: Array<[number, number]> = []
+    const missingPhoto = join(missing, "missing.dng")
+    const photos = await inspectFiles(
+      [photo, ...scan.items, missingPhoto],
+      "photos",
+      async (path) => {
+        inspections.push(path)
+        return path
+      },
+      (completed, total) => progress.push([completed, total])
+    )
     expect(photos.items.map((path) => path.split(/[\\/]/).at(-1))).toEqual([
       "nested.dng",
       "camera.ARW",
     ])
-    expect(photos.failures).toEqual([])
+    expect(photos.failures).toEqual([expect.objectContaining({ path: missingPhoto })])
     expect(inspections).toHaveLength(2)
+    expect(progress).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ])
   } finally {
     await rm(temp, { recursive: true, force: true })
   }

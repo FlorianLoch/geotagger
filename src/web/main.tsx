@@ -10,7 +10,7 @@ import {
   type Position,
   type Track,
 } from "../shared/alignment"
-import type { FileSelection, WriteJob } from "../shared/results"
+import type { FileProgress, FileSelection, WriteJob } from "../shared/results"
 import type { FileKind } from "../server/files"
 import type { batchProgress } from "../server/lightroom"
 import { api, failure, responseData } from "./api"
@@ -95,7 +95,8 @@ function AppView() {
   const [manual, setManual] = createSignal<ManualLocations>({})
   const [excluded, setExcluded] = createSignal<ReadonlySet<string>>(new Set())
   const [removeBackups, setRemoveBackups] = createSignal(false)
-  const [busy, setBusy] = createSignal(false)
+  const [loading, setLoading] = createSignal<FileKind | "folders">()
+  const [photoProgress, setPhotoProgress] = createSignal<FileProgress>()
   const [writing, setWriting] = createSignal(false)
   const [error, setError] = createSignal("")
   const [alignment, setAlignment] = createStore<Alignment>({
@@ -113,15 +114,18 @@ function AppView() {
   const [catalogName, setCatalogName] = createSignal<string>()
   const [destination, setDestination] = createSignal<"files" | "lightroom">("files")
   const [batch, setBatch] = createSignal<CatalogBatch>()
-  const working = () => busy() || writing() || batch()?.phase === "preparing"
+  const working = () => !!loading() || writing() || batch()?.phase === "preparing"
   const activeBatch = () => batch()?.done === false
   const loadingLabel = () => {
-    if (busy()) return step() === 0 ? "Reading photo metadata…" : "Reading GPX tracks…"
+    if (loading() === "folders" && !photoProgress()) return "Scanning selected folders…"
+    if (loading() === "photos" || loading() === "folders") return "Reading photo metadata…"
+    if (loading() === "tracks") return "Reading GPX tracks…"
     if (batch()?.phase === "preparing" || (writing() && destination() === "lightroom"))
       return "Preparing Lightroom batch…"
     if (writing()) return "Writing GPS…"
   }
-  const writeProgress = () => {
+  const loadingProgress = () => {
+    if (loading()) return photoProgress()
     const catalog = batch()
     if (catalog?.phase === "preparing") return { completed: catalog.prepared, total: catalog.total }
     const current = job()
@@ -222,18 +226,26 @@ function AppView() {
     }))
   }
 
+  async function readPhotos<T extends FileSelection<Photo>>(
+    poll: () => Promise<{ progress: FileProgress | null; selection: T | null }>
+  ) {
+    for (;;) {
+      const { progress, selection } = await poll()
+      if (selection) return selection
+      setPhotoProgress(progress ?? undefined)
+      await wait(300)
+    }
+  }
+
   onSettled(() => {
     const code = new URLSearchParams(location.hash.slice(1)).get("lightroom-selection")
     if (!code) return
     void (async () => {
-      setBusy(true)
+      setLoading("photos")
       try {
-        let selection
-        do {
-          const pending = responseData(await api.lightroom.selections({ code }).open.post())
-          selection = pending.selection
-          if (!selection) await wait(350)
-        } while (!selection)
+        const selection = await readPhotos(async () =>
+          responseData(await api.lightroom.selections({ code }).open.post())
+        )
         setPhotos(selection)
         if (selection.items.length) {
           setCatalogName(selection.catalogName)
@@ -248,7 +260,8 @@ function AppView() {
       } catch (problem) {
         setError(failure(problem))
       } finally {
-        setBusy(false)
+        setLoading(undefined)
+        setPhotoProgress(undefined)
       }
     })()
   })
@@ -313,14 +326,15 @@ function AppView() {
   async function load(kind: FileKind, choice: PickerChoice, directory: string) {
     folders[kind] = directory
     setPicker(null)
-    setBusy(true)
+    setLoading(kind === "photos" && choice.folders?.length ? "folders" : kind)
     setJob(null)
     setSelected(null)
     setMapFocus(undefined)
     setError("")
     try {
       if (kind === "photos") {
-        const photos = responseData(await api.photos.post(choice))
+        const { id } = responseData(await api.photos.post(choice))
+        const photos = await readPhotos(async () => responseData(await api.photos({ id }).get()))
         setPhotos(photos)
         setCatalogName(undefined)
         setDestination("files")
@@ -333,7 +347,8 @@ function AppView() {
     } catch (problem) {
       setError(failure(problem))
     } finally {
-      setBusy(false)
+      setLoading(undefined)
+      setPhotoProgress(undefined)
     }
   }
 
@@ -557,7 +572,7 @@ function AppView() {
               </Show>
             </footer>
           </div>
-          <LoadingOverlay label={loadingLabel()} progress={writeProgress()} />
+          <LoadingOverlay label={loadingLabel()} progress={loadingProgress()} />
         </aside>
 
         <PhotoMap

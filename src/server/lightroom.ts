@@ -6,7 +6,12 @@ import {
   type Position,
   matchLabel,
 } from "../shared/alignment"
-import { messageOf, type FileSelection, type WriteResult } from "../shared/results"
+import {
+  messageOf,
+  type FileProgress,
+  type FileSelection,
+  type WriteResult,
+} from "../shared/results"
 import { resolveElevation } from "./elevation"
 import { filePath } from "./files"
 import { inspectPhoto, type LocalPhoto } from "./metadata"
@@ -23,6 +28,7 @@ interface IncomingSelection {
   catalog: string
   photos: CatalogPhoto[]
   expires: number
+  progress: FileProgress
   loaded?: Promise<CatalogSelection>
   result?: CatalogSelection
 }
@@ -62,7 +68,14 @@ export function registerSelection(catalog: string, photos: CatalogPhoto[]) {
   if (!isAbsolute(catalog)) throw new Error("Lightroom did not provide an absolute catalog path")
   removeExpired(selections)
   const code = crypto.randomUUID()
-  selections.set(code, { catalog, photos, expires: Date.now() + 10 * minute })
+  const entries = new Map<string, CatalogPhoto>()
+  for (const photo of photos) if (!entries.has(photo.uuid)) entries.set(photo.uuid, photo)
+  selections.set(code, {
+    catalog,
+    photos: [...entries.values()],
+    expires: Date.now() + 10 * minute,
+    progress: { completed: 0, total: entries.size },
+  })
   return code
 }
 
@@ -76,35 +89,30 @@ export function loadSelection(code: string, photos: Map<string, LocalPhoto>) {
       items: [],
       failures: [],
     }
-    const seen = new Set<string>()
     const originals = new Map<string, Promise<LocalPhoto>>()
     const rows = await Promise.all(
-      selection.photos
-        .filter(({ uuid }) => {
-          if (seen.has(uuid)) return false
-          seen.add(uuid)
-          return true
-        })
-        .map(async (entry) => {
-          try {
-            const path = await filePath(entry.path, "photos")
-            let inspection = originals.get(path)
-            if (!inspection) {
-              inspection = inspectPhoto(path)
-              originals.set(path, inspection)
-            }
-            const original = await inspection
-            const photo = { ...original.photo, id: crypto.randomUUID(), gps: entry.gps }
-            photos.set(photo.id, {
-              ...original,
-              photo,
-              lightroom: { catalog: selection.catalog, uuid: entry.uuid },
-            })
-            return { photo }
-          } catch (error) {
-            return { failure: { path: entry.path, message: messageOf(error) } }
+      selection.photos.map(async (entry) => {
+        try {
+          const path = await filePath(entry.path, "photos")
+          let inspection = originals.get(path)
+          if (!inspection) {
+            inspection = inspectPhoto(path)
+            originals.set(path, inspection)
           }
-        })
+          const original = await inspection
+          const photo = { ...original.photo, id: crypto.randomUUID(), gps: entry.gps }
+          photos.set(photo.id, {
+            ...original,
+            photo,
+            lightroom: { catalog: selection.catalog, uuid: entry.uuid },
+          })
+          return { photo }
+        } catch (error) {
+          return { failure: { path: entry.path, message: messageOf(error) } }
+        } finally {
+          selection.progress.completed++
+        }
+      })
     )
     for (const row of rows) {
       if (row.failure) result.failures.push(row.failure)
@@ -112,7 +120,7 @@ export function loadSelection(code: string, photos: Map<string, LocalPhoto>) {
     }
     return (selection.result = result)
   })()
-  return { selection: selection.result ?? null }
+  return { progress: selection.progress, selection: selection.result ?? null }
 }
 
 export function catalogBatch(id: string) {

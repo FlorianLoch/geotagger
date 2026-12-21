@@ -117,8 +117,14 @@ test.beforeEach(async ({ page }) => {
       },
     })
   })
-  await page.route("**/api/photos", (route) =>
-    route.fulfill({ json: { items: photos, failures: [] } })
+  await page.route("**/api/photos", (route) => route.fulfill({ json: { id: "visual-photos" } }))
+  await page.route("**/api/photos/visual-photos", (route) =>
+    route.fulfill({
+      json: {
+        progress: { completed: photos.length, total: photos.length },
+        selection: { items: photos, failures: [] },
+      },
+    })
   )
   await page.route("**/api/tracks", (route) =>
     route.fulfill({ json: { items: [track], failures: [] } })
