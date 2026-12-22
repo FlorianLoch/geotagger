@@ -4,6 +4,20 @@ GPS Recorder - Image Tagger matches photo capture times against local GPX record
 It supports DNG, Sony ARW, Nikon NEF, Canon CR2, CR3 and CRW, HEIC, and JPEG (`.jpg` and `.jpeg`).
 The app runs on the computer that holds the files.
 
+![Camera clock correction and proposed photo locations along the walk around the Temple of Poseidon at Cape Sounion](docs/screenshots/alignment.webp)
+
+## Screenshots
+
+The map zooms in on Cape Sounion, where all four photos match the full day’s GPX recording.
+Image Tagger uses the camera’s UTC+03:00 offset to match local capture times to the track’s UTC timestamps.
+Click a screenshot to enlarge it.
+
+| Select the GPX track                                                                                     | Check the photo matches                                                                                                 |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| [![Camera time span and full GPX recording](docs/screenshots/tracks.webp)](docs/screenshots/tracks.webp) | [![Four matched photos of the temple and coastline](docs/screenshots/grid.webp)](docs/screenshots/grid.webp)            |
+| **Review the proposed writes**                                                                           | **Inspect the results**                                                                                                 |
+| [![All four photos ready to write](docs/screenshots/review.webp)](docs/screenshots/review.webp)          | [![EXIF and XMP coordinates verified for all four JPEGs](docs/screenshots/results.webp)](docs/screenshots/results.webp) |
+
 ## Run locally
 
 ```sh
