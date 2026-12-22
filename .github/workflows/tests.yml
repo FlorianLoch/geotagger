@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: ${{ matrix.suite }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: verify
+            runner: ubuntu-24.04
+          - suite: test:e2e
+            runner: ubuntu-24.04
+          # Match the architecture of the Playwright snapshot container.
+          - suite: test:visual
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Install Playwright browsers and system dependencies
+        if: matrix.suite == 'test:e2e'
+        run: bun run test:e2e:install --with-deps
+      - run: bun run ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: failure() && matrix.suite != 'verify'
+        with:
+          name: playwright-${{ matrix.runner }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
